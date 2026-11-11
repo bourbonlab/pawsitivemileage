@@ -10,20 +10,20 @@
     "contract-check": "tsx src/contract-check.ts"
   },
   "dependencies": {
-    "@aws-sdk/client-cognito-identity-provider": "^3.1153.0",
-    "@aws-sdk/client-dynamodb": "^3.1153.0",
-    "@aws-sdk/client-lambda": "^3.1153.0",
-    "@aws-sdk/client-s3": "^3.1153.0",
-    "@aws-sdk/client-ssm": "^3.1153.0",
-    "@aws-sdk/client-sts": "^3.1153.0",
-    "@aws-sdk/lib-dynamodb": "^3.1153.0",
+    "@aws-sdk/client-cognito-identity-provider": "^3.1166.0",
+    "@aws-sdk/client-dynamodb": "^3.1166.0",
+    "@aws-sdk/client-lambda": "^3.1166.0",
+    "@aws-sdk/client-s3": "^3.1166.0",
+    "@aws-sdk/client-ssm": "^3.1166.0",
+    "@aws-sdk/client-sts": "^3.1166.0",
+    "@aws-sdk/lib-dynamodb": "^3.1166.0",
     "@pawsitivemileage/contracts": "*",
     "ulid": "^3.0.2"
   },
   "devDependencies": {
-    "@types/node": "^26.6.5",
+    "@types/node": "^26.6.6",
     "typescript": "^7.0.2",
-    "vitest": "^5.0.5",
+    "vitest": "^5.1.0",
     "zod": "^4.6.7"
   }
 }
