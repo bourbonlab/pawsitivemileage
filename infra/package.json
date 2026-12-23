@@ -13,15 +13,15 @@
     "deploy:github-access": "cdk deploy --app \"npx tsx bin/github-access.ts\""
   },
   "devDependencies": {
-    "@types/node": "^26.6.5",
-    "aws-cdk": "^2.1146.0",
+    "@types/node": "^26.6.12",
+    "aws-cdk": "^2.1152.0",
     "esbuild": "^0.28.2",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
     "vitest": "^5.0.5"
   },
   "dependencies": {
-    "aws-cdk-lib": "^2.273.0",
+    "aws-cdk-lib": "^2.279.0",
     "constructs": "^10.8.1",
     "source-map-support": "^0.5.21"
   }

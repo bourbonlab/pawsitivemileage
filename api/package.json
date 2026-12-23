@@ -10,22 +10,22 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "@aws-sdk/client-cognito-identity-provider": "^3.1153.0",
-    "@aws-sdk/client-dynamodb": "^3.1153.0",
-    "@aws-sdk/client-s3": "^3.1153.0",
-    "@aws-sdk/lib-dynamodb": "^3.1153.0",
-    "@aws-sdk/s3-request-presigner": "^3.1153.0",
+    "@aws-sdk/client-cognito-identity-provider": "^3.1196.0",
+    "@aws-sdk/client-dynamodb": "^3.1196.0",
+    "@aws-sdk/client-s3": "^3.1196.0",
+    "@aws-sdk/lib-dynamodb": "^3.1196.0",
+    "@aws-sdk/s3-request-presigner": "^3.1196.0",
     "@pawsitivemileage/contracts": "*",
     "ulid": "^3.0.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/aws-lambda": "^8.10.164",
-    "@types/node": "^26.6.5",
+    "@types/aws-lambda": "^8.10.166",
+    "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.0.5",
     "esbuild": "^0.28.2",
-    "fast-check": "^4.10.2",
-    "typescript": "^7.0.2",
+    "fast-check": "^5.0.1",
+    "typescript": "^7.1.2",
     "vitest": "^5.0.5"
   }
 }
