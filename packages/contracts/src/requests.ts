@@ -1,11 +1,9 @@
 /**
- * Request bodies and query strings. These encode the rules the handlers enforce today; where a
- * handler is looser than the contract, the difference is noted with "Handler gap" and is closed
- * when the handlers validate with these schemas (#18).
+ * Request bodies and query strings. The API validates every request with these schemas (api/src/lib/serve.ts).
  *
- * Shared conventions, matching api/src/lib/validation.ts:
+ * Shared conventions:
  * - Required means present and not null or "".
- * - Optional fields may also be null; the handlers skip type checks for null.
+ * - Optional fields may also be null.
  * - Ranges are inclusive.
  * - Unknown fields are ignored.
  * - Bodies are capped at 64 KB.
@@ -93,7 +91,6 @@ const fillupOptionalFields = {
   isBusiness: optional(z.boolean()),
   locationLat: optional(Latitude),
   locationLng: optional(Longitude),
-  // Handler gap: only the length is checked for these three; non-strings are stored as sent
   stationName: optional(maxLen(255)),
   address: optional(maxLen(1000)),
   notes: optional(maxLen(1000)),
@@ -111,7 +108,6 @@ export type FillupCreate = z.infer<typeof FillupCreate>;
 
 /**
  * Every field is optional. `receiptPhotoKey: null` removes the receipt and deletes the file.
- * Handler gap: PUT doesn't type-check fields today (only ranges, lengths and coordinates).
  */
 export const FillupUpdate = z.object({
   date: optional(DateInput),

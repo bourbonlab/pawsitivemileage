@@ -23,7 +23,7 @@ export default function DeleteAccountInfoPage() {
             account you use for PawsitiveMileage.
           </li>
           <li>
-            Open <Link to="/account" className="text-primary underline">Account</Link> (top right).
+            Open <Link to="/account" className="text-primary underline">Account</Link> (in the sidebar, or the menu on a phone).
           </li>
           <li>Under <strong>Danger Zone</strong>, choose <strong>Delete Account</strong>, type DELETE and confirm.</li>
         </ol>

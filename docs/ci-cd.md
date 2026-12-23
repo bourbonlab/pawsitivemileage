@@ -17,7 +17,8 @@ Pull requests are tested automatically. Every push to `main` deploys staging, th
 - **Android changes deploy too.** Until the app is on Google Play, every production deploy builds the production APK, signs it with the upload key (secrets `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD` in the `production` environment), and publishes it with the site at `/downloads/PawsitiveMileage-<version>.apk` plus `/downloads/android.json`. The web footer shows a phone icon linking it. The APK's `versionName` is the release version (v1.2.3 → 1.2.3, `versionCode` 1002003), so each release installs over the last. Staging offers no APK. A deploy without an APK (local, or a missing key) leaves the published one in place.
 - **Manual run:** Actions → Deploy → Run workflow, from `main`, choosing `staging` or `production`. A manual production run skips staging but still needs approval.
 - **Failures:** a failed CI stage deploys nothing. If staging fails, production doesn't run. Deploys of the same environment never run in parallel.
-- **`npm audit`:** a separate check, so a newly published advisory flags the PR without blocking tests.
+- **`npm audit`:** a separate job, so a newly published advisory doesn't hide the test results. On a push to `main` it's part of the CI stage, so a high or critical advisory stops the deploy.
+- **Branch protection:** `main` has none, so GitHub doesn't enforce the PR checks on a merge.
 
 ## What a deploy changes
 
@@ -30,9 +31,9 @@ Pull requests are tested automatically. Every push to `main` deploys staging, th
 | Caches | Which files changed | No purge | `index.html` changed: full CloudFront invalidation and Cloudflare purge, because CloudFront serves `index.html` for every app route. Only other fixed-name files changed (e.g. `version.json`): those URLs only. Files under `assets/` have content-hashed names and never need purging |
 
 - **Release version:** the footer reads it from `/version.json` at runtime, so a release that doesn't touch `web/` leaves the JS bundle byte-for-byte unchanged. Its deploy uploads and purges `version.json` only.
-- **CDK version reporting is off** (`"versionReporting": false` in `infra/cdk.json`). It recorded the exact Node.js version of the synth in every template, which made every stack redeploy whenever the runner's Node patch version changed.
-- **Deterministic builds** are what make this work: esbuild (Lambda bundles) and Vite (frontend) produce identical bytes from identical inputs. Something that embeds a timestamp or build ID in either would make every deploy look like a change again.
-- **`--clear-cache`** still purges everything, without building or deploying.
+- **CDK version reporting is off** (`"versionReporting": false` in `infra/cdk.json`). It would record the exact Node.js version of the synth in every template, so every stack would redeploy whenever the runner's Node patch version changed.
+- **Deterministic builds** are what make this work: esbuild (Lambda bundles) and Vite (frontend) produce identical bytes from identical inputs. Something that embeds a timestamp or build ID in either would make every deploy look like a change.
+- **`--clear-cache`** purges everything, without building or deploying.
 
 ## Versioning
 
@@ -44,7 +45,7 @@ Every push to `main` that deploys is a release, following [semantic versioning](
 | `feat: …` | minor |
 | anything else (`fix`, `perf`, `chore`, `docs`, …, or not conventional) | patch |
 
-Every deploying merge gets a version, so even a `chore:` merge gets a patch release; every deployed build has its own version. Docs-only merges don't deploy, so their commits are counted in the next release instead. The first release is `v1.0.0`.
+Every deploying merge gets a version, so even a `chore:` merge gets a patch release; every deployed build has its own version. Docs-only merges don't deploy, so their commits are counted in the next release instead.
 
 1. **On the PR:** the *PR title and version* check fails unless the title is a conventional commit. GitHub writes the PR title into the merge commit, so the title decides the bump. Its summary shows the version merging would produce, for example *Merging this PR releases v1.3.0 (minor bump from v1.2.4)*, or *Docs-only: merging does not deploy or release*.
 2. **On merge:** the Version job creates the tag and a GitHub **pre-release** with generated notes, then staging and production deploy with `APP_VERSION=vX.Y.Z`. `deploy.sh` writes it to `version.json` next to the frontend build, and the app footer shows it, linked to its release.
@@ -79,13 +80,13 @@ Renovate needs its [GitHub app](https://github.com/apps/renovate) installed on t
 There are no long-lived AWS keys in GitHub. Deploy jobs get short-lived credentials through GitHub's OIDC provider:
 
 1. A deploy job runs in the GitHub environment `staging` or `production`. Each environment only accepts runs from `main`.
-2. GitHub issues the job an OIDC token whose subject is `repo:krhanrahan@9723219/pawsitivemileage@1427729468:environment:<env>`. The repo uses GitHub's immutable subject format, with owner and repo IDs, so a deleted and recreated repo of the same name can't match. If GitHub's subject format or the repo ID ever changes, update `githubRepos` in [`bin/github-access.ts`](../infra/bin/github-access.ts) and redeploy (see Troubleshooting).
+2. GitHub issues the job an OIDC token whose subject is `repo:krhanrahan@9723219/pawsitivemileage@1427729468:environment:<env>`. The repo uses GitHub's immutable subject format, with owner and repo IDs, so a deleted and recreated repo of the same name can't match. The owner is part of the subject, so moving the repo to another owner changes it. If the subject ever changes, update `githubRepos` in [`bin/github-access.ts`](../infra/bin/github-access.ts) and redeploy (see Troubleshooting).
 3. [`configure-aws-credentials`](https://github.com/aws-actions/configure-aws-credentials) exchanges it for the role `pawsitivemileage-app-github-deploy-<env>`, whose trust policy accepts only that exact subject. It also refuses to continue if the credentials are for any account other than `AWS_ACCOUNT_ID`.
 4. `deploy.sh` runs `cdk deploy` through the CDK bootstrap roles, then syncs the frontend and invalidates caches.
 
 Pull requests, including ones from forks, run no job in either environment, so they can't obtain AWS credentials.
 
-**Each deploy role is effectively account admin.** It can assume the CDK bootstrap roles, and CloudFormation runs with the bootstrap execution role (AdministratorAccess, the CDK default). The staging role could therefore change production stacks. What separates the environments is GitHub's environment rules (branch restriction, production reviewers), not IAM. This is acceptable because the account `376784708284` holds only this app (see [security.md F-12](security.md#f-12----require-approval-never-in-deploy-script-low)).
+**Each deploy role is effectively account admin.** It can assume the CDK bootstrap roles, and CloudFormation runs with the bootstrap execution role (AdministratorAccess, the CDK default). The staging role could therefore change production stacks. What separates the environments is GitHub's environment rules (branch restriction, production reviewers), not IAM. This is acceptable because the account `376784708284` holds only this app (see [security.md F-12](security.md#f-12-no-iam-approval-prompt-on-deploy)).
 
 The OIDC provider and roles live in their own stack, `PawsitiveMileage-GitHubAccess` ([`github-access-stack.ts`](../infra/lib/stacks/github-access-stack.ts), app [`bin/github-access.ts`](../infra/bin/github-access.ts)). It is deployed by hand, never by the workflow, so CI can't change its own permissions.
 
@@ -99,8 +100,9 @@ Each GitHub environment holds the values `deploy.sh` would otherwise read from `
 | Variable, per environment | `AWS_ACCOUNT_ID`, `FRONTEND_DOMAIN`, `API_DOMAIN`, `AUTH_DOMAIN`, `GOOGLE_CLIENT_SECRET_ARN` |
 | Variable, same in both | `GOOGLE_CLIENT_ID`, `ACM_CERTIFICATE_ARN`, `RESOURCE_PREFIX`, `SOURCE_CODE_URL`, `SUPPORT_EMAIL`, `CLOUDFLARE_ZONE_ID` |
 | Secret | `CLOUDFLARE_API_TOKEN` |
+| Secret, `production` only | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` (the upload key that signs the APK) |
 
-[`setup-github.sh`](../setup-github.sh) copies these from `.env`. **Re-run it whenever `.env` changes**, for example after the production cutover changes domains.
+[`setup-github.sh`](../setup-github.sh) copies these from `.env`, except the two `ANDROID_KEYSTORE_*` secrets, which are set by hand. **Re-run it whenever `.env` changes.** It also makes the signed-in `gh` user the production approver.
 
 ## One-time setup
 
@@ -147,13 +149,3 @@ aws iam get-role --role-name pawsitivemileage-app-github-deploy-staging \
   --query 'Role.AssumeRolePolicyDocument.Statement[0].Condition'
 gh api repos/krhanrahan/pawsitivemileage/actions/oidc/customization/sub
 ```
-
-## Moving the repo to another owner
-
-A transfer keeps the repo ID but changes the owner in the OIDC subject, so the roles have to trust the new subject first:
-
-1. Add the new `owner@ownerId/repo@repoId` to `githubRepos` in [`bin/github-access.ts`](../infra/bin/github-access.ts), keep the old one, and redeploy the access stack by hand (One-time setup, step 1).
-2. Transfer the repo and accept it from the new account within a day. Never create a repo under the old name: that ends GitHub's redirects.
-3. Set `SOURCE_CODE_URL` in `.env` and run `./setup-github.sh` signed in to `gh` as the new owner. This makes the new owner the production approver.
-4. Check that both `ANDROID_KEYSTORE_*` secrets are still in the `production` environment; `setup-github.sh` doesn't set them.
-5. Run Deploy manually for `staging`. Once it works, remove the old entry from `githubRepos` and redeploy the access stack.

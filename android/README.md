@@ -54,7 +54,7 @@ keyAlias=upload
 keyPassword=…
 ```
 
-Create the key once with `keytool -genkeypair -keystore ~/.pawsitivemileage-android/upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000`, keep it out of the repo, and back it up. With Play App Signing it becomes the *upload* key: Google holds the app signing key, and a lost upload key can be reset through Play support. Then:
+The key is `upload.jks`, kept outside the repo and backed up. CI has the same key in the `production` environment's secrets. Then:
 
 ```bash
 ./gradlew :app:assembleProductionRelease   # app/build/outputs/apk/production/release/app-production-release.apk
@@ -69,11 +69,11 @@ To sideload a local build instead, copy the APK to the phone, allow your file ma
 Play takes an Android App Bundle, signed with the upload key (`keystore.properties` above):
 
 ```bash
-./gradlew :app:bundleProductionRelease -PappVersion=v1.4.0
+./gradlew :app:bundleProductionRelease -PappVersion=v1.6.0
 # → app/build/outputs/bundle/productionRelease/app-production-release.aab
 ```
 
-- **`-PappVersion`** sets `versionName` and `versionCode` from a release tag (v1.4.0 → 1.4.0 and 1004000; without it, 1.0.0). Play rejects a `versionCode` it has already seen, so build each upload at the newest release.
+- **`-PappVersion`** sets `versionName` and `versionCode` from a release tag (v1.6.0 → 1.6.0 and 1006000; without it, 1.0.0 and 1). Play rejects a `versionCode` it has already seen, so build each upload at the newest release.
 - The bundle includes the R8 mapping file, so Play's crash reports are deobfuscated.
 - Play's "native code without debug symbols" warning can be ignored: the only native code is AndroidX's small `libandroidx.graphics.path.so`, none of ours. Silencing it would need the NDK on every build.
 - **Play App Signing:** with the default (Google creates the app signing key), the upload key can be reset through Play support if it's lost, but Play-installed copies are signed differently from the sideloaded APK. Anyone with the sideloaded app uninstalls it once before installing from Play.
@@ -88,7 +88,7 @@ R8 shrinks release builds. `app/proguard-rules.pro` keeps the generated Retrofit
 
 `./gradlew :app:generateApiClient` (run automatically before every build) generates Retrofit interfaces and kotlinx.serialization models from `packages/contracts/openapi.json` into `app/build/generated/openapi`. Nothing generated is committed: change the contract, regenerate `openapi.json` (`npm run openapi -w @pawsitivemileage/contracts`), and the next Android build uses it.
 
-- `prepareApiSpec` drops `additionalProperties` from object schemas in a build-time copy. The API's response schemas are open so clients tolerate new fields; the Kotlin generator can't compile those, and the app ignores unknown keys anyway.
+- `prepareApiSpec` adjusts a build-time copy of the document. It drops `additionalProperties` from object schemas: the API's response schemas are open so clients tolerate new fields, but the Kotlin generator's output for them doesn't compile, and the app ignores unknown keys anyway. It also drops `const` from booleans, which would otherwise become enums that can't decode a JSON `true`.
 - Numbers map to `Double`, and UUID and URI formats to `String`.
 - `ApiClient` adds `X-Client: android/<version>` and the bearer token, decodes leniently, and turns the `{ error, code, requestId }` envelope into `ApiException`. Enum query parameters go out as their contract value (`order=desc`).
 
@@ -113,6 +113,6 @@ app/src/main/kotlin/app/pawsitivemileage/
 - Sign-out revokes the refresh token at Cognito.
 - The Android client is public (no secret) and gets `openid email profile` only; PKCE protects the code exchange.
 
-## Not yet
+## Web only
 
-Analytics, sharing management, exports and imports, and admin are web-only for now. The Play Store listing is being set up.
+Analytics, sharing management, exports, imports and admin aren't in the Android app.

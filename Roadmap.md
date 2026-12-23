@@ -1,42 +1,45 @@
 # PawsitiveMileage — Roadmap
 
+Ideas that aren't built yet. What exists today is in the [README](README.md#features).
+
 ## Driver & Trip Insights
 - Driving habit scoring based on fillup frequency, MPG trends, and maintenance adherence
-- Trip logging with start/end odometer, purpose (personal vs business), and mileage deduction tracking for tax time
-- Business vs personal mileage reporting (fill-ups already carry an `isBusiness` flag)
+- Trip logging with start/end odometer, purpose (personal or business), and mileage deduction tracking for tax time
+- Business and personal mileage reporting (fill-ups already carry an `isBusiness` flag)
 
 ## Fuel Price Intelligence
 - Gas station price tracking from fillup history (cheapest stations, average price by area)
-- Price alerts when stations near usual routes drop below a threshold (SNS notification)
+- Price alerts when stations near usual routes drop below a threshold
 
 ## Vehicle Health & Lifecycle
+- Push or email notifications for maintenance reminders
 - Maintenance cost forecasting based on historical patterns and schema intervals
-- Vehicle total cost of ownership dashboard (fuel + maintenance + estimated depreciation)
-- Tire and battery life tracking as first-class maintenance subtypes with dedicated reminder logic
+- Total cost of ownership dashboard (fuel, maintenance and estimated depreciation)
+- Tire and battery life tracking as maintenance subtypes with their own reminder logic
+- Several files per maintenance record ([#1](https://github.com/krhanrahan/pawsitivemileage/issues/1))
 
 ## Social & Sharing
-- ~~Fleet/household view with aggregate stats across all vehicles, compare cost per vehicle~~ → **Shipped:** Shared Garage (share vehicles by email with readonly/fuel/maintenance/full permissions)
 - Public vehicle profile pages (opt-in) with lifetime stats
-- Aggregate stats dashboard across all shared vehicles
+- Aggregate stats across all shared vehicles
 - Anonymized opt-in MPG leaderboard
 
 ## Automation & Integrations
 - Recurring fillup pattern detection ("you usually fill up every 8 days, you're due soon")
-- OBD-II integration prep — API endpoint for telemetry data ingestion
+- Telemetry endpoint for OBD-II devices
 - Slack/Discord webhook notifications for maintenance reminders
 
-## Data & Export Enhancements
-- Scheduled email reports (weekly/monthly digest) via SES
-- Import from additional sources (GasBuddy, Drivvo, Fuelio CSV formats)
+## Data & Export
+- Formatted PDF reports (the report export is a JSON file today)
+- Scheduled email reports (weekly or monthly digest)
+- Import from more sources (GasBuddy, Drivvo, Fuelio CSV formats; only Fuelly today)
 - Shareable chart URL embeds for forums and social media
 
 ## Mobile
-- Android app on Google Play (store listing and closed test in progress; until then the APK is on the site)
+- Android app on Google Play (until then the APK is on the site)
 - Analytics, sharing management and exports in the Android app
 - iOS app on the same API contract
 
 ## Quality of Life
-- ~~Offline fillup entry with sync~~ → **Shipped** in the Android app (Room queue + WorkManager, idempotency keys); the web app still needs a connection
-- Quick-fill mode — one-tap entry reusing last station, fuel type, estimates gallons from spend
-- ~~Dark mode (Tailwind 4 `dark:` variant pass)~~ → **Shipped:** light, dark and system themes
-- Multi-currency support for international travel
+- Offline fillup entry in the web app (the Android app has it)
+- Quick-fill mode: one-tap entry reusing the last station and fuel type, with gallons estimated from spend
+- Multi-currency support

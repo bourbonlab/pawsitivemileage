@@ -4,9 +4,9 @@ Serverless vehicle fuel and maintenance tracker. npm-workspaces monorepo:
 - `web/`: React + Vite SPA
 - `api/`: Lambda handlers
 - `infra/`: AWS CDK
-- `cli/`: admin tooling, including the account migration
+- `cli/`: admin tooling
 - `pm/`: `pm`, the user-facing command line on the SDK (PKCE sign-in, fill-ups, maintenance, exports)
-- `android/`: Android app (Kotlin, Compose, Gradle). Its API client is generated from `packages/contracts/openapi.json` at build time, so contract changes reach it with the next build. Needs JDK 17 + Android SDK 37.2 ([android/README.md](android/README.md)); it's built by the Android workflow, not `npm test`. Until it's on Google Play, production deploys build, sign and publish the APK on the site (footer phone icon; docs/ci-cd.md). Test on the **staging** flavor only: never write test data to production.
+- `android/`: Android app (Kotlin, Compose, Gradle). Its API client is generated from `packages/contracts/openapi.json` at build time, so contract changes reach it with the next build. Needs JDK 17 + Android SDK 37.2 ([android/README.md](android/README.md)); it's built by the Android workflow, not `npm test`. It isn't on Google Play yet, so production deploys build, sign and publish the APK on the site (footer phone icon; docs/ci-cd.md). Test on the **staging** flavor only: never write test data to production.
 - `packages/sdk/`: typed TypeScript client built from the contract: `createClient({ baseUrl, getToken })`, one method per operation
 - `packages/contracts/`: the API contract (zod schemas + route table), the single source of truth for requests and responses. See [docs/api-contract.md](docs/api-contract.md). When you change an endpoint:
   - update its contract
@@ -20,11 +20,11 @@ Serverless vehicle fuel and maintenance tracker. npm-workspaces monorepo:
 | | Account | CLI profile | Domains |
 |---|---|---|---|
 | **Current** (all environments) | `376784708284` | `pawsitivemileage` | `pawsitivemileage.app` (+ `api.`, `auth.`), `staging.pawsitivemileage.app` (+ `api-staging.`, `auth-staging.`) |
-| Legacy, frozen since the cutover | `817281265012` (Organization management account) | `bourbonlab-root` | `*.bourbonlab.net` (redirects to `pawsitivemileage.app`) |
+| Legacy (unused copy of the app) | `817281265012` (Organization management account) | `bourbonlab-root` | `pawsitivemileage.bourbonlab.net` (redirects to `pawsitivemileage.app`) |
 
 - **Never deploy to, or create resources in, the legacy account.** Every stack is pinned to `AWS_ACCOUNT_ID_<ENV>` and `deploy.sh` aborts if the active credentials don't match.
-- **Production was cut over and locked on 2026-10-21.** The new account is the source of truth. The old app is frozen, and `pawsitivemileage.bourbonlab.net` returns a 301 to `pawsitivemileage.app` at CloudFlare. `migrate` refuses to run against production while the lock is set. Never delete the lock parameter: re-running the mirror would wipe real data.
-- Legacy teardown follows [docs/account-migration.md](docs/account-migration.md#teardown-about-30-days-after-cutover), not before 2026-11-20.
+- **Never delete the SSM parameter `/pawsitivemileage/production/migration/cutover-complete`, and never run `migrate`** (`cli/src/migrate-account.ts`): it replaces the target's data with the legacy copy, so it would wipe real data. The parameter is what makes it refuse on production.
+- Removing the legacy copy follows [docs/legacy-account.md](docs/legacy-account.md#teardown), and only when the user asks.
 - All stacks run in `us-east-1`. Certificates must be in us-east-1.
 
 ## Commands
@@ -41,7 +41,7 @@ npm run audit                         # npm audit --audit-level=high
 - **Merging to `main` deploys.** GitHub Actions deploys staging on every push to `main`, then production after approval in the `production` environment ([docs/ci-cd.md](docs/ci-cd.md)). PRs run lint, tests, build and synth. Local `./deploy.sh --stage` / `--prod` still work.
 - **Standard flow: push, open the PR and merge it** once lint and tests pass locally and the PR checks are green; no separate go-ahead is needed. Staging is where post-merge issues get caught; fix them in a follow-up PR. Production approval in GitHub is the user's step, never Claude's.
 - Deploys take 3–5 minutes; run them in the background. A deploy only changes what differs from what's deployed ([docs/ci-cd.md#what-a-deploy-changes](docs/ci-cd.md#what-a-deploy-changes)); keep the builds deterministic so that keeps working.
-- Deploys run without an interactive IAM approval prompt (`--require-approval never`), because the account is dedicated to this app. So **review IAM changes in the PR**: for changes to `infra/`, check `cdk diff --security-only` before deploying to production (security finding F-12, accepted risk).
+- Deploys run without an interactive IAM approval prompt (`--require-approval never`), because the account is dedicated to this app. So **review IAM changes in the PR**: for changes to `infra/`, check `cdk diff --security-only` before deploying to production (accepted risk F-12 in [docs/security.md](docs/security.md)).
 - After infra changes, run `./deploy.sh` with no args first, to catch synth errors before deploying.
 - The GitHub deploy roles (`infra/lib/stacks/github-access-stack.ts`) are a separate CDK app, deployed by hand, never by CI. After changing `.env`, re-run `./setup-github.sh` so the GitHub environments match.
 
@@ -61,18 +61,20 @@ npm run audit                         # npm audit --audit-level=high
   gh pr merge <number> --merge --delete-branch
   git checkout main && git pull origin main
   ```
-- History before the move (PRs #1–#27, closed issues) stays on the old Gitea repo, `https://gitea.bourbonlab.net/bourbonlab/PawsitiveMileage`. `#N` references in older commit messages point there, not at GitHub. Commit SHAs differ from Gitea's, because the repo was converted from SHA-256 to SHA-1 for GitHub.
-- The repo moved from the `bourbonlab` GitHub account to `krhanrahan` in December 2026. Never create a repo named `bourbonlab/pawsitivemileage`: it would end GitHub's redirects.
+- `#N` references in commit messages and code comments from before October 2026 (`#1`–`#31`) are from an older repo, not GitHub issues.
+- Never create a repo named `bourbonlab/pawsitivemileage`: GitHub redirects that old name here, and a new repo would end the redirect.
 - Dependency updates come from Renovate as weekly grouped PRs ([docs/ci-cd.md#dependency-updates](docs/ci-cd.md#dependency-updates)). Don't bump packages by hand unless asked.
 
 ## Keep docs in sync
 
 When a change affects project structure, API routes, commands, environment variables, dependencies or other documented behavior, update [README.md](README.md) and the relevant file in [docs/](docs/) in the same change. Skip doc updates for internal-only changes.
 
+Docs describe what is deployed now. Don't add history, change logs, dates of past changes or "fixed in" notes; git and the GitHub releases have those.
+
 ## Conventions worth knowing
 
-- **User ID:** the Cognito `sub` (`getUserId` in `api/src/lib/auth.ts`). It appears in DynamoDB keys and GSIs, and as the first segment of photo-bucket keys (`{ownerUserId}/{vehicleId}/{uploadType}/{ulid}-{filename}`; older keys lack the ULID). Files are always stored under the **vehicle owner's** ID, even when a shared user uploads them. Validate submitted keys against `ownerUserId` with `photoKeyFieldError` (`api/src/lib/s3.ts`).
-- **Other IDs** are ULIDs. The only UUIDs the app writes are user IDs, and the migration tool relies on this.
+- **User ID:** the Cognito `sub` (`getUserId` in `api/src/lib/auth.ts`). It appears in DynamoDB keys and GSIs, and as the first segment of photo-bucket keys (`{ownerUserId}/{vehicleId}/{uploadType}/{ulid}-{filename}`; some stored keys lack the ULID). Files are always stored under the **vehicle owner's** ID, even when a shared user uploads them. Validate submitted keys against `ownerUserId` with `photoKeyFieldError` (`api/src/lib/s3.ts`).
+- **Other IDs** are ULIDs. The only UUIDs the app writes are user IDs.
 - **Handlers** export `serve(name, { operationId })` (`api/src/lib/serve.ts`), which does routing, sign-in and admin checks, validation and idempotency from the contract's route table. Operations receive typed input and throw `Failure(code, message)` for errors. Put new field rules in the contract, not in the handler. Request and entity types come from `@pawsitivemileage/contracts`.
 - **Vehicle access:** every operation on a vehicle starts with `requireVehicle(userId, vehicleId, action)` (`api/src/lib/vehicleAccess.ts`); don't check owners or shares in a handler. A new vehicle route also needs a row in `api/tests/unit/vehicleAccess.test.ts`, which fails until it has one.
 - **Fill-ups and maintenance records** are read and written only through `api/src/lib/records/` (transactions, conflict retries, metrics). Don't query or write those tables from a handler.

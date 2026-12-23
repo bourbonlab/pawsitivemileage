@@ -1,6 +1,6 @@
 # API Contract & Client SDKs
 
-One API contract is shared by the web app, the `pm` command line and the Android app. It defines every `/v1` endpoint's request and response, and everything else is derived from it: the API's request validation, the OpenAPI document, the TypeScript SDK and the Android app's Kotlin client. Last updated 2026-10-22.
+One API contract is shared by the web app, the `pm` command line and the Android app. It defines every `/v1` endpoint's request and response, and everything else is derived from it: the API's request validation, the OpenAPI document, the TypeScript SDK and the Android app's Kotlin client.
 
 - **Every endpoint, parameter and schema:** [api-reference.md](api-reference.md), generated from the OpenAPI document.
 - **Interactive:** [Redoc](https://redocly.github.io/redoc/?url=https://raw.githubusercontent.com/krhanrahan/pawsitivemileage/main/packages/contracts/openapi.json) · [Swagger UI](https://petstore.swagger.io/?url=https://raw.githubusercontent.com/krhanrahan/pawsitivemileage/main/packages/contracts/openapi.json), both loading the `openapi.json` on `main`.
@@ -17,7 +17,7 @@ packages/contracts   zod schemas + route table  ← single source of truth
    └─▶ packages/sdk  typed TS client (fetch + pluggable token) ─▶ web, pm
 ```
 
-- **Contract-first in TypeScript, using zod 4.** One schema gives the TypeScript type, runtime validation, and JSON Schema for OpenAPI through zod's built-in `toJSONSchema`, with no extra generator dependency.
+- **Written in TypeScript with zod 4.** One schema gives the TypeScript type, runtime validation, and JSON Schema for OpenAPI through zod's built-in `toJSONSchema`. Import it as `import * as z from 'zod'`, so esbuild can leave out zod's locales.
 - **Route table** (`packages/contracts/src/routes.ts`): each operation is declared once, with its method, path, path/query/body schemas, success status and `data` schema, auth requirement, and an `operationId`. There are 40 operations, including the public `GET /v1/meta`. The OpenAPI document, the SDK methods and the handlers' request checks are derived from it, and a test checks it against the routes in `infra/lib/stacks/api-stack.ts`.
 - **The envelope is part of the contract:** success responses are `{ data, requestId }`, and errors are `{ error, code, requestId }` with `code` drawn from a closed enum.
 - **Open response schemas, strict checking:** response schemas accept unknown keys, so additive `/v1` changes never break an installed client. The API is held to the contract the other way: `contract-check` fails on any field the contract doesn't declare, and `success()` strips DynamoDB storage keys from every response.
@@ -50,7 +50,7 @@ The README doesn't list endpoints, so there's nothing to update there; it links 
 
 - `/v1` only changes **additively:** new optional fields, new endpoints and new enum values clients tolerate. Renames, removals and type changes need `/v2`.
 - Installed mobile apps can't be forced to update. `GET /v1/meta` returns the minimum supported version per platform (`minimumVersions`), and Android and `pm` refuse to sign in below it. Raise it only after the older versions have had time to update; the API keeps supporting them until then.
-- Clients send `X-Client: <platform>/<version>` (`android/1.4.0`, `cli/1.1.0`).
+- Clients send `X-Client: <platform>/<version>` (`android/1.6.0`, `cli/0.1.0`).
 - Values for `/v1/meta` live in **`infra/lib/client-metadata.ts`**: code, not SSM, so a change is a one-line PR and a deploy.
 
 ## Conventions
@@ -153,22 +153,4 @@ cd cli && npx tsx src/contract-check.ts --env staging      # or --env production
 - It's read-only. The CSV export GETs write a file, so they only run with `--include-exports`.
 - It walks both orders of the paginated lists and compares them with the full list.
 - Failures list schema paths and messages, never values.
-- `--allow-undeclared` tolerates undeclared fields, for an environment still on an older build.
-
-## History
-
-| When | What |
-|---|---|
-| 2026-10-21, before the account cutover | **Contract and tooling** (nothing wired into the API or web): the contracts package, `openapi.json`, `contract-check` and the SDK. |
-| 2026-10-21, v1.1.0 (PR #30) | **Adopted and hardened:** handlers validate with the contract (#18), the web app moved to the SDK (#19), responses lost their DynamoDB keys (#20), plus media URLs, access tokens (#22), `/v1/meta`, idempotency (#24), `If-Match` (#25) and pagination (#26). Then the `pm` CLI (#27). |
-| v1.2.0 – v1.4.0 | **Android** (#28, #38) on the generated Kotlin client; account deletion (#41). |
-| 2026-12-23 | **Handlers run from the route table** (`serve()`), dates are checked, and all fill-up and maintenance changes go through one module, in transactions. |
-| 2026-12-23 | **One rule for vehicle access** (404 without access, 403 for a share that isn't enough), one module for period totals, and the web app sends `Idempotency-Key` and `If-Match`. |
-
-Findings along the way:
-- Before the contract, the web app kept its own copy of the types, and it had drifted from the API: year-over-year was `{ summaries: […] }` with per-year trends, not `{ years, trends }`; admin stats had `usageTrends`; responses leaked `GSI*PK/SK`, `fillupDateId` and `serviceDateId`. The contract describes what the API returns, and the drift was fixed in the web app.
-- Moving the web app to the SDK fixed a 404 (toggling a schema's active flag PATCHed the wrong path) and `0.0` MPG for years without one (now `—`).
-- `import * as z from 'zod'` lets esbuild drop zod's locales, which took a handler from 473 KB to 122 KB minified. The contract adds about 32 KB gzipped to the web bundle.
-- The first `contract-check` run found 20 production fill-ups without `isBusiness`, older records never backfilled (#31). They were backfilled after the cutover, and `Fillup.isBusiness` is now required. It also showed that year-over-year `averageMpg` can be `null`.
-
-Issue numbers #18–#31 refer to the old Gitea repository (see CLAUDE.md); #38 and later are on GitHub.
+- `--allow-undeclared` tolerates undeclared fields.

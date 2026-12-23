@@ -2,10 +2,10 @@
 
 A serverless vehicle fuel tracking and maintenance management application built on AWS. Users log fuel purchases with minimal input and the system auto-calculates MPG, cost per mile, price per gallon, and miles between fillups.
 
-Live at **[pawsitivemileage.app](https://pawsitivemileage.app)**, with an [Android app](#android-app) and a [command line](#pm-command-line) on the same API. Built with React 19, AWS Lambda (Node.js 24.x), DynamoDB, and CDK — designed to run for under $12/month at 1,000 users.
+Live at **[pawsitivemileage.app](https://pawsitivemileage.app)**, with an [Android app](#android-app) and a [command line](#pm-command-line) on the same API. Built with React 19, AWS Lambda (Node.js 24.x), DynamoDB, and CDK — designed to cost about $1/month at 1,000 users within AWS's always-free allowances ([about $18 without them](docs/cost.md)).
 
 - **API reference:** [docs/api-reference.md](docs/api-reference.md), generated from the [OpenAPI 3.1 contract](packages/contracts/openapi.json) (or browse it in [Redoc](https://redocly.github.io/redoc/?url=https://raw.githubusercontent.com/krhanrahan/pawsitivemileage/main/packages/contracts/openapi.json))
-- **Hosting:** the dedicated AWS account `376784708284`, us-east-1. The app moved there from `*.bourbonlab.net` on 2026-10-21, and the old address redirects ([docs/account-migration.md](docs/account-migration.md))
+- **Hosting:** the dedicated AWS account `376784708284`, us-east-1
 
 **License:** [GNU AGPL v3](LICENSE)
 
@@ -67,7 +67,7 @@ Live at **[pawsitivemileage.app](https://pawsitivemileage.app)**, with an [Andro
 - Year-over-year comparisons with percentage change indicators
 - Shareable summary cards (annual vehicle stats)
 - CSV export for fillups and maintenance with date range filtering
-- PDF report generation
+- Report export for a date range (fuel and maintenance totals, MPG and spending series) as a JSON file. The Export page calls it "PDF Report", but it isn't a PDF
 
 **Data Import & Recalculation**
 - Import Fuelly CSV exports (fuelups and maintenance) via S3 presigned upload
@@ -78,7 +78,7 @@ Live at **[pawsitivemileage.app](https://pawsitivemileage.app)**, with an [Andro
 
 **Vehicle Sharing**
 - Share vehicles with other users by email address
-- Three permission levels: Read Only, Fuel & Maintenance (add/edit/delete fillups and maintenance records), and Full Access (also CSV import and metric recalculation). Legacy maintenance-only shares behave like Fuel & Maintenance
+- Three permission levels: Read Only, Fuel & Maintenance (add/edit/delete fillups and maintenance records), and Full Access (also CSV import and metric recalculation)
 - Records created or edited by shared users are attributed to the vehicle owner
 - Shared vehicles appear in a dedicated "Shared Garage" section on the Garage page
 - Permission-based UI controls — edit/delete buttons hidden based on access level
@@ -92,14 +92,13 @@ Live at **[pawsitivemileage.app](https://pawsitivemileage.app)**, with an [Andro
 - All three use one [API contract](docs/api-contract.md): safe retries (`Idempotency-Key`), conflict detection (`If-Match`), and pagination
 
 **Account**
-- Account page (header → **Account**, and in the Android app) shows who's signed in and deletes the account and all its data, including the sign-in
+- Account page (sidebar → **Account**, and in the Android app) shows who's signed in and deletes the account and all its data, including the sign-in
 - Public [`/delete-account`](https://pawsitivemileage.app/delete-account) page explaining deletion (Google Play's account-deletion URL)
 
 **Admin Panel**
 - User management with admin role assignment
-- Maintenance schema CRUD with activate/deactivate
-- Platform-wide statistics (total users, vehicles, fillups, maintenance records)
-- CloudWatch monitoring dashboard
+- Create, edit, activate and deactivate maintenance schemas
+- Platform-wide statistics (users, vehicles, fillups, maintenance records)
 
 **Auth**
 - Google OAuth 2.0 via AWS Cognito Hosted UI
@@ -175,7 +174,7 @@ The web app signs in through the Cognito Hosted UI with Google and sends ID toke
 | Sign-in (Hosted UI) | `auth.pawsitivemileage.app` | `auth-staging.pawsitivemileage.app` |
 | Android package | `app.pawsitivemileage` | `app.pawsitivemileage.staging` |
 
-`pawsitivemileage.bourbonlab.net`, the address before the 2026-10-21 move, redirects to https://pawsitivemileage.app.
+`www.pawsitivemileage.app` and `pawsitivemileage.bourbonlab.net` redirect to https://pawsitivemileage.app. An unused copy of the app is still deployed in another AWS account; how to remove it is in [docs/legacy-account.md](docs/legacy-account.md).
 
 ---
 
@@ -196,6 +195,7 @@ pawsitivemileage/
 │   │   ├── api/            # React Query hooks over the SDK
 │   │   │   ├── client.ts   # `api`: the @pawsitivemileage/sdk client with the Amplify ID token
 │   │   │   ├── vehicles.ts, fillups.ts, maintenance.ts, analytics.ts
+│   │   │   ├── useCreate.ts # Creates with an Idempotency-Key, kept when a failed form is submitted again
 │   │   │   ├── upload.ts   # Presigned URL upload (photos + CSV import)
 │   │   │   ├── import.ts   # CSV import + metrics recalculation mutations
 │   │   │   ├── refresh.ts  # Reloads everything calculated from a vehicle's records after a change
@@ -208,6 +208,8 @@ pawsitivemileage/
 │   │   │   ├── Instruments.tsx     # Gauge (270° dial) and Odometer (digit wheels)
 │   │   │   ├── AppVersion.tsx      # Footer release version (/version.json) and Android APK link (/downloads/android.json)
 │   │   │   ├── VehicleCard.tsx, FillupList.tsx, MaintenanceList.tsx, DetailPeekDialog.tsx
+│   │   │   ├── FillupFields.tsx, MaintenanceFields.tsx, RecordFields.tsx, VehicleFields.tsx  # Form fields shared by add and edit
+│   │   │   ├── SaveError.tsx       # Why a save was refused, shown in the form
 │   │   │   ├── FillupMap.tsx, LocationPicker.tsx  # Leaflet map and location picker
 │   │   │   ├── ReminderBanner.tsx  # Upcoming maintenance alerts
 │   │   │   ├── SummaryCard.tsx     # Shareable annual stats card
@@ -232,7 +234,7 @@ pawsitivemileage/
 │   │   │                   # maintenanceCrud, analytics, exportData, importData, presignUrl,
 │   │   │                   # sharingCrud, adminUsers, adminSchemas, adminStats, meta
 │   │   └── lib/            # Shared utilities (see Backend Architecture → Shared Libraries)
-│   └── tests/unit/         # API unit + property-based tests
+│   └── tests/              # unit/ (unit, property-based and handler tests), helpers/ (in-memory DynamoDB)
 │
 ├── infra/                  # AWS CDK infrastructure-as-code
 │   ├── bin/app.ts          # CDK app entry point (stack wiring + dependency ordering)
@@ -250,7 +252,7 @@ pawsitivemileage/
 │   │       ├── frontend-stack.ts   # S3 + CloudFront with OAC, /photos behavior, security headers
 │   │       ├── monitoring-stack.ts # Optional CloudWatch dashboard (not deployed by default)
 │   │       └── github-access-stack.ts # GitHub Actions OIDC provider + per-environment deploy roles
-│   └── test/               # Stack synthesis, Cognito auth config, GitHub access tests
+│   └── test/               # Stack synthesis, Lambda permissions, Cognito auth config, GitHub access tests
 │
 ├── android/                # Android app (Kotlin, Compose); API client generated from openapi.json (android/README.md)
 │
@@ -264,27 +266,26 @@ pawsitivemileage/
 │
 ├── cli/                    # Admin CLI tools (run with npx tsx; see CLI Tools)
 │   ├── src/
-│   │   ├── migrate-account.ts   # Account migration, cutover and lock (done 2026-10-21)
-│   │   ├── parity-check.ts      # Post-migration parity + write smoke tests via direct Lambda invocation
 │   │   ├── contract-check.ts    # Live check: every read endpoint's response vs packages/contracts
 │   │   ├── relocate-files.ts    # Move files stored under a non-owner's ID to the vehicle owner
-│   │   ├── backfill-gsi2.ts, backfill-is-business.ts # One-off fill-up backfills
+│   │   ├── backfill-gsi2.ts, backfill-is-business.ts # Fill in missing fill-up attributes
+│   │   ├── migrate-account.ts, parity-check.ts # Legacy account tools, not for use (docs/legacy-account.md)
 │   │   ├── release/version.ts   # Semantic version from conventional commits (used by GitHub Actions)
-│   │   └── migrate/, contract/, relocate/ # Unit-tested helpers for the scripts above
+│   │   └── contract/, relocate/, migrate/ # Unit-tested helpers for the scripts above
 │   └── tests/                   # Vitest unit tests
 │
 ├── SampleData/
-│   └── FuelEfficency.csv   # 19 real-world fillup records (Aug 2024 – Feb 2026)
+│   ├── FuelEfficency.csv   # 19 fillup records
+│   └── fuelly-fuelups.csv, fuelly-maint.csv # Fuelly exports, for trying the CSV import
 │
 ├── docs/
 │   ├── api-reference.md    # Every endpoint and schema, generated from openapi.json
 │   ├── api-contract.md     # How the contract, SDK and generated clients fit together; changing an endpoint
 │   ├── tools/api-reference.mjs # Generates api-reference.md
-│   ├── account-migration.md # Account migration, cutover log, and legacy teardown runbook
 │   ├── ci-cd.md            # GitHub Actions pipelines, versioning, OIDC deploy roles, APK publishing
-│   ├── security.md         # Security assessment with remediation status
-│   ├── cost.md             # Detailed AWS cost estimate breakdown
-│   ├── code-review-2026-05.md # May 2026 code review findings (snapshot)
+│   ├── security.md         # Security measures, accepted risks and open items
+│   ├── cost.md             # AWS cost estimate
+│   ├── legacy-account.md   # The unused copy in the old AWS account, the migration lock, teardown
 │   └── *.png               # README screenshots
 │
 ├── .github/workflows/      # CI, PR title, Deploy (main → staging → production), Android — see docs/ci-cd.md
@@ -296,9 +297,8 @@ pawsitivemileage/
 ├── unit-test.sh            # Run the API + frontend test suites
 ├── package.json            # npm workspaces root (build/test/lint/audit scripts)
 ├── .nvmrc                  # Node.js version (24), used by GitHub Actions
-├── Project.md              # Original project charter and specification
-├── Roadmap.md              # Planned features
-├── StartingPrompt          # Original project prompt
+├── renovate.json           # Dependency update PRs (docs/ci-cd.md)
+├── Roadmap.md              # Ideas that aren't built yet
 ├── tsconfig.base.json      # Shared TypeScript config (ES2022, strict, bundler resolution)
 ├── .env.example            # Environment variable template
 └── LICENSE                 # GNU AGPL v3
@@ -308,30 +308,32 @@ pawsitivemileage/
 
 ## Tech Stack
 
+Exact versions are in `package-lock.json` and `android/gradle/libs.versions.toml`; Renovate proposes updates weekly.
+
 | Layer | Technology | Version | Notes |
 |-------|-----------|---------|-------|
-| Frontend | React | 19.3.x | With TypeScript |
-| Build | Vite | 8.3.x | Fast HMR, Tailwind CSS plugin |
-| Routing | React Router | v8.5.x | `createBrowserRouter` with element-based routes |
-| Server State | TanStack Query | v5.104.x | 5-min stale time, single retry |
-| UI Components | shadcn/ui + Radix | v4 | Mobile-first, Tailwind CSS v4 |
-| Charts | Recharts | 3.10.x | MPG, spending, cost per mile, cost per gallon |
-| Maps | Leaflet + react-leaflet | 1.9.x / 5.x | Fillup location picker and map view |
-| Icons | Lucide React | 1.60.x | |
-| Styling | Tailwind CSS | 4.3.x | With tailwind-merge + clsx via `cn()` |
-| Auth (client) | AWS Amplify JS | v6.22.x | Cognito OAuth, token management |
-| Backend Runtime | Node.js on Lambda | 24.x | Latest LTS |
-| Bundler (Lambda) | esbuild (via CDK NodejsFunction) | 0.28.x | ESM output, tree-shaking, minified, source maps |
+| Frontend | React | 19 | With TypeScript |
+| Build | Vite | 8 | Fast HMR, Tailwind CSS plugin |
+| Routing | React Router | 8 | `createBrowserRouter` with element-based routes |
+| Server State | TanStack Query | 5 | 5-min stale time, single retry |
+| UI Components | shadcn/ui + Radix | — | Mobile-first |
+| Charts | Recharts | 3 | MPG, spending, cost per mile, cost per gallon |
+| Maps | Leaflet + react-leaflet | 1.9 / 5 | Fillup location picker and map view |
+| Icons | Lucide React | 1 | |
+| Styling | Tailwind CSS | 4 | With tailwind-merge + clsx via `cn()` |
+| Auth (client) | AWS Amplify JS | 6 | Cognito OAuth, token management |
+| Backend Runtime | Node.js on Lambda | 24.x | |
+| Bundler (Lambda) | esbuild (via CDK NodejsFunction) | 0.28 | ESM output, tree-shaking, minified, source maps |
 | Database | DynamoDB | On-demand | 7 tables, 6 GSIs; PITR on all but the idempotency cache |
 | Object Storage | S3 | — | 3 buckets (frontend, photos, exports) |
 | CDN | CloudFront | — | OAC, TLS 1.2, SPA error handling |
 | Auth | Cognito | — | Google OAuth 2.0, Hosted UI on custom domain (`auth.pawsitivemileage.app`) |
 | API | API Gateway v2 | HTTP API | JWT authorizer, CORS, custom domain |
-| API contract | zod | 4.6.x | Schemas + route table in `packages/contracts`; OpenAPI 3.1 generated from them |
-| Infrastructure | AWS CDK | 2.273.x (CLI 2.1146) | 5 stacks per environment (+ optional monitoring), TypeScript |
-| Language | TypeScript | 7.0.x | Strict mode, ES2022 target |
-| Testing | Vitest | 5.x | Unit + property-based (fast-check 4.x) |
-| IDs | ULID | 3.x | Sortable unique IDs for fillups, vehicles, etc. |
+| API contract | zod | 4 | Schemas + route table in `packages/contracts`; OpenAPI 3.1 generated from them |
+| Infrastructure | AWS CDK | 2 | 5 stacks per environment (+ optional monitoring), TypeScript |
+| Language | TypeScript | 7 | Strict mode, ES2022 target |
+| Testing | Vitest | 5 | Unit + property-based (fast-check 5) |
+| IDs | ULID | 3 | Sortable unique IDs for fillups, vehicles, etc. |
 | DNS | CloudFlare | — | Proxied, Full Strict SSL |
 | Android | Kotlin + Jetpack Compose | Kotlin 2.5, AGP 9.5, compiled with SDK 37.2, targets 36 (min 26) | AppAuth, Retrofit (generated), Room, WorkManager, Coil |
 
@@ -424,11 +426,11 @@ VITE_COGNITO_DOMAIN=auth-staging.pawsitivemileage.app
 Then run the dev server:
 
 ```bash
-cd web && npm run dev
+cd web && npm run dev -- --port 5173
 # → http://localhost:5173
 ```
 
-API calls go to the deployed staging environment. The Cognito app client includes `http://localhost:5173` in its callback URLs for non-production environments.
+The port matters: Vite's default in `web/vite.config.ts` is 3000, but staging's Cognito callback URLs and CORS rules only allow `http://localhost:5173`. API calls go to the deployed staging environment.
 
 ### 6. Build and test API locally
 
@@ -456,10 +458,11 @@ All deployment configuration lives in a single `.env` file. The `deploy.sh` scri
 | `API_DOMAIN_STAGING` / `_PRODUCTION` | API domain | `api-staging.pawsitivemileage.app` / `api.pawsitivemileage.app` |
 | `AUTH_DOMAIN_STAGING` / `_PRODUCTION` | Cognito Hosted UI custom domain | `auth-staging.pawsitivemileage.app` / `auth.pawsitivemileage.app` |
 | `RESOURCE_PREFIX` | Prefix for AWS resource names (S3 bucket names are globally unique) | `pawsitivemileage-app` |
-| `SOURCE_CODE_URL` | Source code repository URL (leave blank to hide the link) | `https://github.com/org/PawsitiveMileage` |
-| `SUPPORT_EMAIL` | Support email shown on Privacy Policy and Terms of Service pages | `support@example.com` |
+| `SOURCE_CODE_URL` | Source code repository URL (leave blank to hide the link) | `https://github.com/krhanrahan/pawsitivemileage` |
+| `SUPPORT_EMAIL` | Support email shown on the Privacy Policy, Terms of Service and Delete account pages | `support@example.com` |
+| `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_API_TOKEN` | Optional: purge CloudFlare's cache on deploy (the token needs Zone → Cache Purge) | — |
 
-The `.env` file is in `.gitignore` and should never be committed. Only the target environment's `*_<ENV>` variables are required. A `--test` environment is still supported by the code; add `*_TEST` variables to use it.
+The `.env` file is in `.gitignore` and should never be committed. Only the target environment's `*_<ENV>` variables are required. The code also supports a `test` environment (`--test`, with `*_TEST` variables), which isn't deployed.
 
 ### Frontend (`web/.env.local`)
 
@@ -470,7 +473,7 @@ The `.env` file is in `.gitignore` and should never be committed. Only the targe
 | `VITE_COGNITO_APP_CLIENT_ID` | Cognito App Client ID |
 | `VITE_COGNITO_DOMAIN` | Cognito Hosted UI custom domain (e.g. `auth-staging.pawsitivemileage.app`) |
 | `VITE_SOURCE_CODE_URL` | Source code repository URL (optional; hides link if blank) |
-| `VITE_SUPPORT_EMAIL` | Support email shown on Privacy Policy and Terms of Service pages |
+| `VITE_SUPPORT_EMAIL` | Support email shown on the Privacy Policy, Terms of Service and Delete account pages |
 
 The Cognito values come from CDK stack outputs after deployment. The branding values (`VITE_SOURCE_CODE_URL`, `VITE_SUPPORT_EMAIL`) are passed through from the root `.env` file by `deploy.sh`. The deploy script automatically injects them during the frontend build step.
 
@@ -489,7 +492,7 @@ The footer's release version isn't a build variable: `deploy.sh` writes it to `v
 | `IDEMPOTENCY_TABLE` | DynamoDB idempotency records (24-hour TTL) |
 | `PHOTOS_BUCKET` | S3 photos bucket name |
 | `EXPORTS_BUCKET` | S3 exports bucket name |
-| `FRONTEND_DOMAIN` | Frontend domain (for CORS headers) |
+| `FRONTEND_DOMAIN` | Frontend domain (for photo URLs and policy links) |
 | `ENVIRONMENT` | Current environment name (test/staging/production) |
 | `NODE_OPTIONS` | `--enable-source-maps` (set by AppFunction construct) |
 | `AUTH_DOMAIN`, `USER_POOL_ID` | `userProfile` only: reads `/oauth2/userInfo` for access tokens, and deletes the Cognito user with the account |
@@ -515,7 +518,7 @@ gh pr merge <number> --merge --delete-branch
 
 ### Deploy Script (`deploy.sh`)
 
-The `deploy.sh` script handles the full CI/CD pipeline:
+GitHub Actions and local deploys both run `deploy.sh`:
 
 ```bash
 ./deploy.sh              # Install, build, test, synth only (no deploy)
@@ -530,15 +533,15 @@ The `deploy.sh` script handles the full CI/CD pipeline:
 
 **Pipeline steps:**
 
-1. Prerequisite checks (Node.js 24+, npm, AWS CLI, CDK)
-2. AWS credential verification (`sts get-caller-identity`) — aborts if the account doesn't match `AWS_ACCOUNT_ID_<ENV>`
-3. Load and validate `.env` (all required variables present, no placeholders). In GitHub Actions (`CI=true`) there is no `.env`: the same variables come from the GitHub environment, unsuffixed
-4. `npm ci` at the repo root (all workspaces), then `npm audit --audit-level=high`
+1. Load and validate `.env` (all required variables present, no placeholders). In GitHub Actions (`CI=true`) there is no `.env`: the same variables come from the GitHub environment, unsuffixed
+2. Prerequisite checks (Node.js 24+, npm, AWS CLI)
+3. AWS credential verification (`sts get-caller-identity`) — a deploy aborts if the account doesn't match `AWS_ACCOUNT_ID_<ENV>`
+4. `npm ci` at the repo root (all workspaces), then `npm audit --audit-level=high`, which only warns here
 5. API build (esbuild → `api/dist/`)
 6. API tests (vitest, skippable with `--skip-tests`)
 7. CDK synth with environment context variables (per-environment secret ARN, domains)
 8. CDK deploy all stacks (if environment flag provided; `--require-approval never`, so IAM changes are reviewed in PRs). Unchanged stacks are skipped, and independent stacks deploy in parallel
-9. Fetch Cognito outputs from CloudFormation stack
+9. Fetch Cognito outputs from the Auth stack
 10. Build frontend with `VITE_*` env vars baked in, and write the release version to `web/dist/version.json`
 11. Upload only the files that differ from the frontend bucket (by MD5), `index.html` last. A build with an Android APK (production in CI) uploads it under `downloads/` before `downloads/android.json`; a build without one leaves the published APK in place
 12. Purge CloudFront and Cloudflare only if something changed: everything if `index.html` changed, else just the changed fixed-name files
@@ -622,9 +625,9 @@ Base URL: `https://api.pawsitivemileage.app/v1` (staging: `https://api-staging.p
 
 Behavior the schemas don't spell out:
 
-- **Uploads:** S3 keys are `{ownerUserId}/{vehicleId}/{uploadType}/{ulid}-{filename}`, always under the **vehicle owner's** ID, including receipts uploaded by someone the vehicle is shared with, so a vehicle's files are removed with the owner's account. Keys written before the ULID was added (`…/{uploadType}/{filename}`) still work, because records store the full key. A *new* photo key on a create or update must sit under the owner's prefix for that vehicle and type, so a record can't point at, or later delete, another user's object; an unchanged key is always accepted. Presigned upload URLs sign `Content-Type` and `Content-Length` (from the required `fileSize`), so S3 rejects a PUT of any other type or size, which enforces the type allowlist and the 10 MB limit.
-- **Account deletion** (`DELETE /v1/user/profile`) removes shares in both directions, vehicles, fill-ups, maintenance, photos and receipts, exports, the profile, and last the Cognito user. It's safe to retry. Users reach it from **Account** in the web header or the Android app; the public page `/delete-account` (Google Play's deletion URL, linked in every footer) explains the steps and what's kept: database backups up to 35 days, logs 90 days.
-- **Sharing** is by email, without checking that the email has an account (so it can't be used to discover users). `maintenance` is a legacy permission that behaves like `fuel`.
+- **Uploads:** S3 keys are `{ownerUserId}/{vehicleId}/{uploadType}/{ulid}-{filename}`, always under the **vehicle owner's** ID, including receipts uploaded by someone the vehicle is shared with, so a vehicle's files are removed with the owner's account. Some stored keys have no ULID (`…/{uploadType}/{filename}`); they work the same, because records store the full key. A *new* photo key on a create or update must sit under the owner's prefix for that vehicle and type, so a record can't point at, or later delete, another user's object; an unchanged key is always accepted. Presigned upload URLs sign `Content-Type` and `Content-Length` (from the required `fileSize`), so S3 rejects a PUT of any other type or size, which enforces the type allowlist and the 10 MB limit.
+- **Account deletion** (`DELETE /v1/user/profile`) removes shares in both directions, vehicles, fill-ups, maintenance, photos and receipts, exports, the profile, and last the Cognito user. It's safe to retry. Users reach it from **Account** in the web sidebar or the Android app; the public page `/delete-account` (Google Play's deletion URL, linked in every footer) explains the steps and what's kept: database backups up to 35 days, logs 90 days.
+- **Sharing** is by email, without checking that the email has an account (so it can't be used to discover users). The `maintenance` permission behaves like `fuel`.
 - **Fill-ups form a history** in date order; on one day, the lower odometer comes first. A new fill-up can go anywhere in it, for example one that was forgotten, but its odometer must lie between its neighbours' readings. The same goes for an edit that changes the date or odometer.
 - **Fill-up metrics** depend on the fill-ups before them, so every create, update and delete recalculates the history and saves the values that changed (see [Data Model](#key-data-types)).
 - **CSV import** saves row by row, not all or nothing: `imported` counts the rows that were stored, and `errors` says which weren't.
@@ -727,7 +730,7 @@ The sign-out flow manually constructs the Cognito logout URL to work around an A
 
 - **React 19** with TypeScript, rendered via `ReactDOM.createRoot`
 - **Vite 8** for development (HMR) and production builds
-- **React Router v8** with `createBrowserRouter` — element-based route definitions, no loader/action patterns currently used
+- **React Router v8** with `createBrowserRouter` — element-based route definitions, no loaders or actions
 - **TanStack Query v5** for server state (5-minute stale time, single retry, no refetch on window focus)
 - **Tailwind CSS v4** with the Vite plugin (`@tailwindcss/vite`)
 - **Night Drive** look: dark mode is an espresso instrument cluster, light mode the cream "Dashboard Dial" palette, both with the logo dial's peach, copper and saddle-brown accents. Colours are CSS variables in `app.css` (`--brand`, `--inset`, `--gauge-track`, `--success`, `--warning` and `--chart-1`…`5` on top of the shadcn set), so components never hard-code colours
@@ -789,12 +792,12 @@ Each API route group maps to a dedicated Lambda function (13 in all). All functi
 
 | Function | Handler File | Purpose | DynamoDB Access | S3 Access |
 |----------|-------------|---------|----------------|-----------|
-| userProfile | `userProfile.ts` | Profile CRUD; account deletion (data, shares both ways, files, then the Cognito user) | Users, Vehicles, Fillups, Maintenance, Sharing (RW) | Photos (RW), Exports (R/delete). Cognito: `ListUsers`, `AdminDeleteUser` on its own pool |
+| userProfile | `userProfile.ts` | Profile (created on first sign-in); account deletion (data, shares both ways, files, then the Cognito user) | Users, Vehicles, Fillups, Maintenance, Sharing (RW) | Photos (RW), Exports (R/delete). Cognito: `ListUsers`, `AdminDeleteUser` on its own pool |
 | vehicleCrud | `vehicleCrud.ts` | Vehicle CRUD, archive/unarchive | Vehicles (RW), Users (R), Sharing (R), Idempotency (RW) | Photos (RW) |
 | fillupCrud | `fillupCrud.ts` | Fillup CRUD with derived metric calculation and recalculation | Fillups (RW), Vehicles (R), Users (R), Sharing (R), Idempotency (RW) | Photos (RW) |
 | maintenanceCrud | `maintenanceCrud.ts` | Maintenance CRUD, reminder calculation | Maintenance (RW), Fillups (R), Vehicles (R), Schemas (R), Users (R), Sharing (R), Idempotency (RW) | Photos (RW) |
 | analytics | `analytics.ts` | Dashboard metrics, YoY comparison, summary cards | Fillups (R), Maintenance (R), Vehicles (R), Users (R), Sharing (R) | — |
-| exportData | `exportData.ts` | CSV export files and PDF report data | Fillups (R), Maintenance (R), Vehicles (R), Users (R), Sharing (R) | Exports (RW) |
+| exportData | `exportData.ts` | CSV exports and the JSON report | Fillups (R), Maintenance (R), Vehicles (R), Users (R), Sharing (R) | Exports (RW) |
 | importData | `importData.ts` | Fuelly CSV import (fuelups + maintenance), metrics recalculation | Fillups (RW), Maintenance (RW), Vehicles (R), Users (R), Sharing (R) | Photos (R) |
 | presignUrl | `presignUrl.ts` | S3 presigned URL generation for uploads | Vehicles (R), Users (R), Sharing (R) | Photos (R/Put) |
 | sharingCrud | `sharingCrud.ts` | Vehicle sharing CRUD, shared vehicle listing | Sharing (RW), Vehicles (R), Users (R), Idempotency (RW) | — |
@@ -825,12 +828,12 @@ Each API route group maps to a dedicated Lambda function (13 in all). All functi
 - **`idempotency.ts`** — `withIdempotency()`: `Idempotency-Key` handling for creates
 - **`concurrency.ts`** — `If-Match` parsing, and its check for vehicles
 - **`pagination.ts`** — `queryPage()`: `limit`/`cursor`/`order` lists with vehicle-bound cursors; `countItems()`
-- **`contract.ts`** — `validate(schema, body)`: validates request bodies against the API contract (`@pawsitivemileage/contracts`), with field-specific messages such as `gallonsAdded must be at least 0.01`
+- **`contract.ts`** — `validate(schema, body)`: validates request bodies against the API contract (`@pawsitivemileage/contracts`), with field-specific messages
 - **`validation.ts`** — `parseBody()` (64 KB size limit, invalid JSON → null) and `sanitizeFilename()`
 - **`logger.ts`** — `createLogger(handler)` returns structured JSON logger with `info()`, `warn()`, `error()` methods
 - **`metrics.ts`** — `calculateDerivedMetrics()` for single fillup, `recalculateAllMetrics()` for full sequence recalculation with partial fill accumulation
 - **`totals.ts`** — `periodTotals()`, `milesIn()` and `monthlySpending()`: every total for a year, a month or an export's date range. Pure functions on a vehicle's whole history
-- **`dates.ts`** — `daysBetween()` calendar dates
+- **`dates.ts`** — `daysBetween()`: calendar days between two dates
 - **`reminders.ts`** — `calculateReminder()` with 500-mile and 30-day thresholds (only for types with a recorded service)
 - **`csv-parser.ts`** — `parseFuelupsCsv()` and `parseMaintenanceCsv()` for Fuelly CSV import with field mapping, validation, and skip logic. Text fields get the contract's length limits (notes 1000, maintenance type name 255); a row over them is skipped with the reason
 - **`s3.ts`** — `getPresignedUploadUrl()`, `getPresignedDownloadUrl()`, `uploadObject()`, `buildS3Key()`, `photoKeyFieldError()`, `requireOwnReceipt()` and `isOwnCsvImportKey()` (submitted keys must sit under the vehicle owner's prefix)
@@ -848,6 +851,8 @@ Auth ─────────┐
 Database ─────┼──▶ API ──▶ Frontend
 Storage ──────┘         ──▶ Monitoring (optional)
 ```
+
+Frontend also depends on Storage, for the photos bucket.
 
 | Stack | ID Pattern | Resources |
 |-------|-----------|-----------|
@@ -898,7 +903,7 @@ cd android && ./gradlew :app:assembleStagingDebug :app:testStagingDebugUnitTest
 
 - **CI:** the **Android** workflow builds, lints and tests it on every PR and push that touches `android/` (other than Markdown) or `openapi.json`.
 - **Distribution:** until the app is on Google Play, every production deploy builds the production APK, signs it with the upload key (production environment secrets), and publishes it at `https://pawsitivemileage.app/downloads/`, linked by the phone icon next to the version in the site footer. Android changes therefore go through the normal deploy ([docs/ci-cd.md](docs/ci-cd.md)).
-- **Google Play:** the store listing is being set up; signed bundles (`.aab`) are built locally ([android/README.md](android/README.md#google-play)).
+- **Google Play:** the app isn't on Google Play yet; signed bundles (`.aab`) for it are built locally ([android/README.md](android/README.md#google-play)).
 - **Testing:** use the `staging` flavor. Never write test data to production.
 
 Details: [android/README.md](android/README.md).
@@ -933,32 +938,14 @@ pm logout
 
 | Script | Purpose | Docs |
 |--------|---------|------|
-| `cli/src/migrate-account.ts` (`npm run migrate -w cli -- …`) | Account migration, cutover and lock | [docs/account-migration.md](docs/account-migration.md) |
-| `cli/src/parity-check.ts` | Post-migration parity and write smoke tests | [docs/account-migration.md](docs/account-migration.md) |
 | `cli/src/contract-check.ts` | Read-only live check: calls every read endpoint as each user and validates the response against the contract. `npx tsx src/contract-check.ts --env staging\|production` from `cli/` | [docs/api-contract.md](docs/api-contract.md#checks) |
 | `cli/src/release/version.ts` | Next semantic version from conventional commits (used by GitHub Actions) | [docs/ci-cd.md#versioning](docs/ci-cd.md#versioning) |
-| `cli/src/relocate-files.ts` | Find photo-bucket files stored under someone other than the vehicle owner (scan by default); `--fix` copies each under the owner, repoints the record and deletes the old object. Re-runnable. Ran on production 2026-10-21 (2 receipts). `--env staging\|production`, `--fix --yes` | — |
-| `cli/src/backfill-gsi2.ts` | Backfill GSI2 attributes on fillups | below |
-| `cli/src/backfill-is-business.ts` | Backfill `isBusiness=false` on fillups where it's missing; conditional, so re-runs are no-ops (ran on production 2026-10-21, #31). `AWS_PROFILE=pawsitivemileage FILLUPS_TABLE=… [DRY_RUN=true]` | — |
+| `cli/src/relocate-files.ts` | Finds photo-bucket files stored under someone other than the vehicle owner; `--fix` moves each under the owner and repoints its record. Safe to re-run. `--env staging\|production`, `--fix --yes` for production | — |
+| `cli/src/backfill-gsi2.ts` | Adds missing `GSI2PK`/`GSI2SK` to fill-ups, which admin stats query. `FILLUPS_TABLE=… [DRY_RUN=true]`. No fill-up is missing them | — |
+| `cli/src/backfill-is-business.ts` | Sets `isBusiness=false` on fill-ups without the field. `FILLUPS_TABLE=… [DRY_RUN=true]`. No fill-up is missing it | — |
+| `cli/src/migrate-account.ts`, `cli/src/parity-check.ts` | Copied the app from the legacy AWS account. **Don't run `migrate`:** it replaces the target's data | [docs/legacy-account.md](docs/legacy-account.md) |
 
-### GSI2 Backfill Script (`cli/src/backfill-gsi2.ts`)
-
-Backfills `GSI2PK` and `GSI2SK` attributes on fillup items that were written before the GSI2 index was added. Required for admin stats queries that use GSI2.
-
-```bash
-cd cli
-
-# Preview changes (dry run)
-FILLUPS_TABLE=pawsitivemileage-fillups-test DRY_RUN=true npx tsx src/backfill-gsi2.ts
-
-# Execute backfill
-FILLUPS_TABLE=pawsitivemileage-fillups-test npx tsx src/backfill-gsi2.ts
-
-# With custom region
-AWS_REGION=us-west-2 FILLUPS_TABLE=pawsitivemileage-fillups-test npx tsx src/backfill-gsi2.ts
-```
-
-The script scans the entire Fillups table, identifies items missing GSI2 attributes, and adds `GSI2PK="FILLUPS"` and `GSI2SK={date}` to each.
+Set `AWS_PROFILE=pawsitivemileage` for the two backfill scripts; the others use that profile by default.
 
 ---
 
@@ -983,12 +970,12 @@ npm run lint --workspaces --if-present
 cd android && ./gradlew :app:testStagingDebugUnitTest :app:lintStagingDebug
 ```
 
-`./unit-test.sh` still runs the API and frontend suites only.
+`./unit-test.sh` runs only the API and frontend suites.
 
 ### Test Stack
 
-- **Vitest 5.x** as the test runner across all packages
-- **fast-check 4.x** for property-based testing (API metrics, reminders)
+- **Vitest** as the test runner across all packages
+- **fast-check** for property-based testing (API metrics, reminders)
 - **@testing-library/react** + **jsdom** for frontend component tests
 - **v8** coverage provider
 - **JUnit** for the Android app's JVM tests (API client and converters, sign-in config, forms, the offline queue, snapshots, shared-vehicle permissions, error messages)
@@ -997,11 +984,11 @@ cd android && ./gradlew :app:testStagingDebugUnitTest :app:lintStagingDebug
 
 | Location | Covers |
 |------|-------|
-| `packages/contracts/tests/` | Request rules, response schemas, the route table against `api-stack.ts`, and that the committed `openapi.json` is current |
+| `packages/contracts/tests/` | Request rules, response schemas, the route table against `api-stack.ts`, and that the committed `openapi.json` and `docs/api-reference.md` are current |
 | `packages/sdk/tests/` | The SDK against a mocked `fetch`: paths, envelopes, errors, idempotency keys, pagination |
 | `api/tests/unit/` | Metrics, reminders, validation against the contract, idempotency, concurrency, pagination, response shaping, S3 keys, period totals, every vehicle route against every share permission (`vehicleAccess.test.ts`), account deletion, `/v1/meta`. `records.test.ts` and `serve.test.ts` run the handlers on an in-memory DynamoDB (`api/tests/helpers/fake-dynamo.ts`) |
-| `web/tests/unit/`, `web/tests/components/` | API client, admin API paths, the fill-up metrics preview, refreshing after a change, photo URLs, sharing permissions; adding and editing records down to the request sent (`RecordForms.test.tsx`), AppVersion, PaginationControls, ReminderBanner, account deletion |
-| `cli/tests/` | Account-migration remapping, contract-check helpers, file relocation planning, release versions |
+| `web/tests/unit/`, `web/tests/components/` | API client, admin API paths, the fill-up metrics preview, refreshing after a change, vehicle dashboard stats, photo URLs, sharing permissions; adding and editing records down to the request sent (`RecordForms.test.tsx`), record details, AppVersion, PaginationControls, ReminderBanner, account deletion |
+| `cli/tests/` | Contract-check helpers, file relocation planning, release versions, legacy migration remapping |
 | `pm/tests/` | PKCE sign-in, sessions, commands |
 | `infra/test/` | Stack synthesis, Lambda table permissions, Cognito auth config, GitHub OIDC deploy roles |
 | `android/app/src/test/` | Android JVM unit tests |
@@ -1014,16 +1001,16 @@ API coverage includes all of `src/**/*.ts`, handlers too.
 
 ## Monitoring
 
-### CloudWatch Dashboard
+There are no CloudWatch alarms or dashboards. The Lambda functions' logs, X-Ray traces and the standard AWS metrics are available in the console.
 
-The Monitoring stack is optional and must be explicitly enabled via CDK context (`-c enableMonitoring=true`); `deploy.sh` doesn't, so it isn't deployed today and there are no CloudWatch alarms. When enabled, each environment gets a CloudWatch dashboard (`{prefix}-dashboard`) with:
+### Optional CloudWatch Dashboard
+
+`deploy.sh` doesn't enable the Monitoring stack. With `-c enableMonitoring=true`, an environment gets a dashboard (`{prefix}-dashboard`) with:
 
 - **API Latency** — p50, p95, p99 latency from API Gateway (5-minute periods)
 - **API Request Count & Errors** — Total requests, 4xx errors, 5xx errors
-- **Lambda Duration p95** — Per-function duration at p95
-- **Lambda Errors** — Per-function error count
-- **DynamoDB Read Capacity** — Consumed read capacity units per table
-- **DynamoDB Write Capacity** — Consumed write capacity units per table
+- **Lambda Duration p95** and **Lambda Errors** — Per function
+- **DynamoDB Read and Write Capacity** — Consumed units per table (not the Sharing and idempotency tables)
 
 ### Logging
 
@@ -1040,7 +1027,7 @@ All Lambda functions use structured JSON logging via `createLogger()`:
 }
 ```
 
-Error entries include `error.name`, `error.message`, and `error.stack`.
+Error entries include `error.name` and `error.message`, and outside production `error.stack`.
 
 ### X-Ray Tracing
 
@@ -1052,58 +1039,37 @@ All Lambda functions have active X-Ray tracing enabled for distributed request t
 
 At ~1,000 monthly active users in us-east-1:
 
-| Scenario | Monthly | Annual |
-|----------|---------|--------|
-| With AWS free tier | ~$1.52 | ~$18 |
-| Without free tier | ~$11.73 | ~$141 |
+| | Monthly |
+|---|---|
+| Within AWS's always-free allowances | ~$1 |
+| At list price | ~$18 |
 
-Top cost drivers without free tier: Cognito ($5.50, free under 10K MAU), CloudWatch Dashboard ($3), DynamoDB PITR ($1), CloudFront ($1.35).
+At list price, Cognito is $15 and CloudFront $1.35. Within the allowances, what's left is mainly Secrets Manager ($0.40), DynamoDB ($0.32) and S3 ($0.14).
 
-See [docs/cost.md](docs/cost.md) for the full per-service breakdown with pricing sources and scaling projections.
+See [docs/cost.md](docs/cost.md) for the breakdown per service, the assumptions and scaling.
 
 ---
 
 ## Sample Data
 
-`SampleData/FuelEfficency.csv` contains 19 real-world fillup records (Aug 2024 – Feb 2026) with columns:
-
-```
-Date, Spend, Gallons, Odometer, Miles, MPG, Price Per Gallon
-```
-
-Useful for development seeding and testing metric calculations.
+| File | Contents |
+|---|---|
+| `SampleData/FuelEfficency.csv` | 19 fillup records: Date, Spend, Gallons, Odometer, Miles, MPG, Price Per Gallon |
+| `SampleData/fuelly-fuelups.csv`, `SampleData/fuelly-maint.csv` | Fuelly exports, which the web app's CSV import accepts |
 
 ---
 
 ## Security
 
-A full security assessment is documented in [docs/security.md](docs/security.md). Of its 17 findings, 13 are remediated, one (F-12, no interactive IAM approval on deploy) is an accepted risk, and three are open (below).
+[docs/security.md](docs/security.md) describes sign-in, access control, input and upload checks, web headers, data protection, secrets and deployment.
 
-### Key security measures
+Accepted risks and open items, explained there:
 
-- Google OAuth client secret stored in AWS Secrets Manager (never passed as plaintext via CDK context or CLI args). The CDK Auth stack reads it at deploy time via `cdk.SecretValue.secretsManager()`
-- Per-environment Secrets Manager ARN variables (`GOOGLE_CLIENT_SECRET_ARN_STAGING`, `_PRODUCTION`) allow environment isolation
-- API request body size limit (64 KB) enforced at the application level via `parseBody()`
-- String length validation on all user-supplied text fields across all handlers
-- Location coordinate range validation (lat: -90 to 90, lng: -180 to 180)
-- CSV export formula injection protection (prefixes dangerous characters with single quote)
-- Presigned URL filename sanitization and a content type allowlist (images, PDF, Word, CSV). The URL signs the content type and the declared size, so S3 enforces both
-- CSV import refuses files over 10 MB before reading them, and skips rows whose text fields break the API's length limits
-- No client gets the `aws.cognito.signin.user.admin` scope, and the API refuses to create a profile for an unverified email, because shares are granted by email
-- API Gateway throttling (100 burst / 50 requests per second)
-- CloudFront security response headers (CSP, HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy)
-- Production stack trace suppression in Lambda logs
-- `npm audit --audit-level=high` runs on every PR (a separate CI job) and after `npm ci` in `deploy.sh`
-- GitHub Actions reaches AWS through OIDC with per-environment deploy roles; there are no AWS keys in GitHub ([docs/ci-cd.md](docs/ci-cd.md))
-- Submitted photo, receipt and import keys must sit under the vehicle owner's prefix for that vehicle, so a record can't point at another user's file
-- Account deletion removes shares in both directions and the Cognito user, so a new account with the same email inherits nothing
-- Native clients (Android, pm) are public PKCE clients with `openid email profile` only; Android keeps tokens encrypted with a Keystore key and excludes them from backups
-
-### Remaining items (not yet addressed)
-
-- F-08: Dedicated admin action audit trail (new feature, deferred)
-- F-14: DynamoDB table name prefix uses hardcoded value instead of `config.resourcePrefix` (breaking change, requires data migration)
+- F-08: no dedicated audit trail for admin actions
+- F-12: no IAM approval prompt on deploy (accepted risk)
+- F-14: DynamoDB table names don't use `RESOURCE_PREFIX`
 - F-17: the CSP allows inline scripts, and photos under `/photos/` are readable by anyone with the URL
+- F-21: no alarms
 
 ---
 
