@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { OperationBody } from '@pawsitivemileage/sdk';
 import { api } from './client';
+import { refreshVehicleRecords } from './refresh';
 
 type MaintenanceUpdate = OperationBody<'updateMaintenance'>;
 
@@ -33,10 +34,7 @@ export function useCreateMaintenance(vehicleId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (data: OperationBody<'createMaintenance'>) => api.createMaintenance({ params: { vehicleId }, body: data }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['maintenance', vehicleId] });
-      qc.invalidateQueries({ queryKey: ['reminders', vehicleId] });
-    },
+    onSuccess: () => refreshVehicleRecords(qc, vehicleId),
   });
 }
 
@@ -44,10 +42,7 @@ export function useUpdateMaintenance(vehicleId: string, recordId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (data: MaintenanceUpdate) => api.updateMaintenance({ params: { vehicleId, recordId }, body: data }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['maintenance', vehicleId] });
-      qc.invalidateQueries({ queryKey: ['reminders', vehicleId] });
-    },
+    onSuccess: () => refreshVehicleRecords(qc, vehicleId),
   });
 }
 
@@ -56,10 +51,7 @@ export function useEditMaintenance(vehicleId: string) {
   return useMutation({
     mutationFn: ({ recordId, data }: { recordId: string; data: MaintenanceUpdate }) =>
       api.updateMaintenance({ params: { vehicleId, recordId }, body: data }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['maintenance', vehicleId] });
-      qc.invalidateQueries({ queryKey: ['reminders', vehicleId] });
-    },
+    onSuccess: () => refreshVehicleRecords(qc, vehicleId),
   });
 }
 
@@ -67,9 +59,6 @@ export function useDeleteMaintenance(vehicleId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (recordId: string) => api.deleteMaintenance({ params: { vehicleId, recordId } }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['maintenance', vehicleId] });
-      qc.invalidateQueries({ queryKey: ['reminders', vehicleId] });
-    },
+    onSuccess: () => refreshVehicleRecords(qc, vehicleId),
   });
 }

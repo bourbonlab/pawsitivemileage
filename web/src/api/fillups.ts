@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { OperationBody } from '@pawsitivemileage/sdk';
 import { api } from './client';
+import { refreshVehicleRecords } from './refresh';
 
 type FillupUpdate = OperationBody<'updateFillup'>;
 
@@ -24,10 +25,7 @@ export function useCreateFillup(vehicleId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (data: OperationBody<'createFillup'>) => api.createFillup({ params: { vehicleId }, body: data }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['fillups', vehicleId] });
-      qc.invalidateQueries({ queryKey: ['vehicles', vehicleId] });
-    },
+    onSuccess: () => refreshVehicleRecords(qc, vehicleId),
   });
 }
 
@@ -35,10 +33,7 @@ export function useUpdateFillup(vehicleId: string, fillupId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (data: FillupUpdate) => api.updateFillup({ params: { vehicleId, fillupId }, body: data }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['fillups', vehicleId] });
-      qc.invalidateQueries({ queryKey: ['vehicles', vehicleId] });
-    },
+    onSuccess: () => refreshVehicleRecords(qc, vehicleId),
   });
 }
 
@@ -47,11 +42,7 @@ export function useEditFillup(vehicleId: string) {
   return useMutation({
     mutationFn: ({ fillupId, data }: { fillupId: string; data: FillupUpdate }) =>
       api.updateFillup({ params: { vehicleId, fillupId }, body: data }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['fillups', vehicleId] });
-      qc.invalidateQueries({ queryKey: ['vehicles', vehicleId] });
-      qc.invalidateQueries({ queryKey: ['analytics', vehicleId] });
-    },
+    onSuccess: () => refreshVehicleRecords(qc, vehicleId),
   });
 }
 
@@ -59,9 +50,6 @@ export function useDeleteFillup(vehicleId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (fillupId: string) => api.deleteFillup({ params: { vehicleId, fillupId } }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['fillups', vehicleId] });
-      qc.invalidateQueries({ queryKey: ['vehicles', vehicleId] });
-    },
+    onSuccess: () => refreshVehicleRecords(qc, vehicleId),
   });
 }
