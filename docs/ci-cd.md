@@ -69,7 +69,7 @@ git fetch --tags && node cli/src/release/version.ts next
 
 - **Weekly and grouped:** every merge to `main` is a release that needs a production approval, so there is one PR a week for all non-major npm and Actions updates and one for Android. Each other major gets its own PR.
 - **7-day delay:** a version is proposed only once it is a week old, which avoids most broken or malicious releases. Security fixes skip the delay and the schedule.
-- **Node majors** wait for a tick on the *Dependency Dashboard* issue, because the Lambda runtime has to move with them.
+- **Node majors and the JDK** wait for a tick on the *Dependency Dashboard* issue: the Lambda runtime has to move with Node, and the Android build needs JDK 17. Node minors and `engines` minimums are left alone.
 - **Nothing merges automatically.** Renovate PRs run the same checks as any other, and their titles (`fix(deps): …`, `chore(deps): …`) release a patch version.
 
 Renovate needs its [GitHub app](https://github.com/apps/renovate) installed on the repo.

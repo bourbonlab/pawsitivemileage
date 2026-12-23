@@ -27,11 +27,7 @@ if (!/^\d{12}$/.test(account)) {
 const stack = new GitHubAccessStack(app, 'PawsitiveMileage-GitHubAccess', {
   env: { account, region: REGION },
   // Immutable OIDC subject form (owner@id/repo@id) — see GitHubAccessStackProps.githubRepos
-  githubRepos: [
-    'krhanrahan@9723219/pawsitivemileage@1427729468',
-    // Previous owner, for the transfer. Remove once a deploy has run from krhanrahan.
-    'bourbonlab@179869454/pawsitivemileage@1427729468',
-  ],
+  githubRepos: ['krhanrahan@9723219/pawsitivemileage@1427729468'],
   resourcePrefix: requireContext('resourcePrefix'),
   environments: ['staging', 'production'],
   terminationProtection: true,

@@ -32,6 +32,22 @@
       "matchManagers": ["nvm"],
       "matchUpdateTypes": ["major"],
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": ".nvmrc holds only the major, so CI picks up Node minors by itself",
+      "matchManagers": ["nvm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "enabled": false
+    },
+    {
+      "description": "The Android build needs JDK 17 (android/README.md); start a move from the dashboard",
+      "matchDepNames": ["java-jdk"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "engines are minimum versions, not something to keep at the latest",
+      "matchDepTypes": ["engines"],
+      "enabled": false
     }
   ]
 }
