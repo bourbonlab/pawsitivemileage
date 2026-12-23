@@ -2,7 +2,7 @@ name: Android
 
 # Builds and tests the Android app (android/). The Kotlin API client is generated from
 # packages/contracts/openapi.json at build time, so a contract change rebuilds the app too.
-# Android releases go through Google Play, not the Deploy workflow.
+# It publishes nothing: production deploys build, sign and publish the APK (deploy-environment.yml).
 
 on:
   pull_request:

@@ -17,7 +17,7 @@
  * The source account is only read — except `freeze`/`unfreeze`, which set the
  * source Lambdas' reserved concurrency to 0 (and back) to stop writes during cutover.
  *
- * Usage (from cli/, see docs/account-migration.md for the full runbook):
+ * Usage (from cli/, see docs/legacy-account.md before running anything):
  *   npx tsx src/migrate-account.ts migrate  --env staging --dry-run    # plan only, no writes
  *   npx tsx src/migrate-account.ts migrate  --env staging              # users + tables + photos, then verify
  *   npx tsx src/migrate-account.ts verify   --env staging              # compare source vs target

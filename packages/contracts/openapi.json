@@ -2518,7 +2518,7 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT",
-        "description": "Cognito ID token from the PawsitiveMileage user pool (access tokens from #22)."
+        "description": "Cognito token from the user pool of the environment: an ID token (web) or an access token (Android, pm)."
       }
     },
     "responses": {
