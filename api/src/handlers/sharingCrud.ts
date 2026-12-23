@@ -1,62 +1,14 @@
-import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { BatchGetCommand, GetCommand, PutCommand, QueryCommand, DeleteCommand } from '@aws-sdk/lib-dynamodb';
-import { ulid } from 'ulid';
-import { getDocClient, getTableName } from '../lib/dynamo.js';
-import { getUserId } from '../lib/auth.js';
+import type { Share, SharedVehicle } from '@pawsitivemileage/contracts';
 import { getUserEmail } from '../lib/authSharing.js';
-import { success, error } from '../lib/response.js';
-import { withIdempotency } from '../lib/idempotency.js';
-import { parseBody } from '../lib/validation.js';
-import { validate } from '../lib/contract.js';
-import { ShareCreate } from '@pawsitivemileage/contracts';
-import { createLogger } from '../lib/logger.js';
-import type { ShareRecord, SharePermission, SharedVehicle } from '../types/sharing.js';
+import { getDocClient, getTableName } from '../lib/dynamo.js';
+import { Failure } from '../lib/failure.js';
+import { success } from '../lib/response.js';
+import { serve, type ApiRequest } from '../lib/serve.js';
 
-const logger = createLogger('sharingCrud');
-
-
-export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> => {
-  const requestId = event.requestContext?.requestId ?? ulid();
-  const userId = getUserId(event as unknown as Parameters<typeof getUserId>[0]);
-
-  if (!userId) {
-    return error('UNAUTHORIZED', 'Missing authentication', requestId);
-  }
-
-  try {
-    const method = event.requestContext?.http?.method;
-    const path = event.rawPath ?? '';
-    const vehicleId = event.pathParameters?.vehicleId;
-
-    // GET /v1/vehicles/shared — list vehicles shared with current user
-    // Must be matched BEFORE vehicleId-based routes since "shared" could be mistaken for a vehicleId
-    if (method === 'GET' && path === '/v1/vehicles/shared') {
-      return await listSharedVehicles(userId, requestId);
-    }
-
-    // POST /v1/vehicles/{vehicleId}/sharing — create or update a share
-    if (method === 'POST' && vehicleId && path.endsWith('/sharing')) {
-      return await withIdempotency(event, userId, requestId, () => createOrUpdateShare(event, userId, vehicleId, requestId));
-    }
-
-    // GET /v1/vehicles/{vehicleId}/sharing — list shares for a vehicle (owner only)
-    if (method === 'GET' && vehicleId && path.endsWith('/sharing')) {
-      return await listVehicleShares(userId, vehicleId, requestId);
-    }
-
-    // DELETE /v1/vehicles/{vehicleId}/sharing/{shareId} — revoke a share
-    const shareId = event.pathParameters?.shareId;
-    if (method === 'DELETE' && vehicleId && shareId) {
-      return await deleteShare(userId, vehicleId, shareId, requestId);
-    }
-
-    return error('VALIDATION_ERROR', 'Unsupported operation', requestId);
-  } catch (err) {
-    logger.error('Unhandled error in sharingCrud', requestId, userId, err);
-    return error('INTERNAL_ERROR', 'An internal error occurred', requestId);
-  }
-};
-
+export const handler = serve('sharingCrud', {
+  listSharedVehicles, shareVehicle, listShares, unshareVehicle,
+});
 
 /**
  * Verify that the vehicle belongs to the authenticated user.
@@ -80,10 +32,7 @@ async function verifyVehicleOwnership(userId: string, vehicleId: string): Promis
  * Looks up the caller's email, queries GSI1 for share records,
  * batch-fetches vehicles, filters out archived ones, and attaches owner display names.
  */
-async function listSharedVehicles(
-  userId: string,
-  requestId: string,
-): Promise<APIGatewayProxyResultV2> {
+async function listSharedVehicles({ userId, requestId, log }: ApiRequest<'listSharedVehicles'>) {
   const email = await getUserEmail(userId);
   if (!email) {
     // User has no email in the Users table — no shares possible
@@ -193,12 +142,12 @@ async function listSharedVehicles(
         ...(vehicle.photoKey ? { photoKey: vehicle.photoKey as string } : {}),
       },
       ownerDisplayName: ownerNameMap.get(item.ownerUserId as string) ?? 'Unknown',
-      permission: item.permission as SharePermission,
+      permission: item.permission as Share['permission'],
       shareId: item.shareId as string,
     });
   }
 
-  logger.info(`Found ${sharedVehicles.length} shared vehicles for user`, requestId, userId);
+  log.info(`Found ${sharedVehicles.length} shared vehicles for user`);
 
   return success(sharedVehicles, requestId);
 }
@@ -207,36 +156,20 @@ async function listSharedVehicles(
  * POST /v1/vehicles/{vehicleId}/sharing
  * Create a new share or update an existing one (upsert by vehicleId + email).
  */
-async function createOrUpdateShare(
-  event: APIGatewayProxyEventV2,
-  userId: string,
-  vehicleId: string,
-  requestId: string,
-): Promise<APIGatewayProxyResultV2> {
-  const body = parseBody(event.body);
-  if (!body) {
-    return error('VALIDATION_ERROR', 'Invalid or missing request body', requestId);
-  }
-
-  // Validate against the API contract (#18): email format (after trimming) and permission
-  const valid = validate(ShareCreate, body);
-  if (!valid.ok) {
-    return error('VALIDATION_ERROR', valid.message, requestId);
-  }
-
-  const email = valid.data.email.toLowerCase();
-  const { permission } = valid.data;
+async function shareVehicle({ params: { vehicleId }, body, newId, userId, requestId, log }: ApiRequest<'shareVehicle'>) {
+  const { permission } = body;
+  const email = body.email.toLowerCase();
 
   // Reject self-sharing
   const ownerEmail = await getUserEmail(userId);
   if (ownerEmail && ownerEmail === email) {
-    return error('VALIDATION_ERROR', 'Cannot share a vehicle with yourself', requestId);
+    throw new Failure('VALIDATION_ERROR', 'Cannot share a vehicle with yourself');
   }
 
   // Verify caller owns the vehicle
   const isOwner = await verifyVehicleOwnership(userId, vehicleId);
   if (!isOwner) {
-    return error('FORBIDDEN', 'You do not own this vehicle', requestId);
+    throw new Failure('FORBIDDEN', 'You do not own this vehicle');
   }
 
   const docClient = getDocClient();
@@ -250,7 +183,7 @@ async function createOrUpdateShare(
     Key: { ownerUserId: userId, vehicleEmailKey: sortKey },
   }));
 
-  let record: ShareRecord;
+  let record: Share;
 
   if (existing.Item) {
     // Update existing share's permission
@@ -259,23 +192,23 @@ async function createOrUpdateShare(
       ownerUserId: userId,
       sharedEmail: email,
       vehicleId,
-      permission: permission as SharePermission,
+      permission,
       createdAt: existing.Item.createdAt as string,
       updatedAt: now,
     };
-    logger.info(`Updating existing share ${record.shareId} for ${email}`, requestId, userId);
+    log.info(`Updating existing share ${record.shareId} for ${email}`);
   } else {
     // Create new share
     record = {
-      shareId: ulid(),
+      shareId: newId,
       ownerUserId: userId,
       sharedEmail: email,
       vehicleId,
-      permission: permission as SharePermission,
+      permission,
       createdAt: now,
       updatedAt: now,
     };
-    logger.info(`Creating new share ${record.shareId} for ${email}`, requestId, userId);
+    log.info(`Creating new share ${record.shareId} for ${email}`);
   }
 
   await docClient.send(new PutCommand({
@@ -302,15 +235,11 @@ async function createOrUpdateShare(
  * GET /v1/vehicles/{vehicleId}/sharing
  * List all shares for a vehicle (owner only).
  */
-async function listVehicleShares(
-  userId: string,
-  vehicleId: string,
-  requestId: string,
-): Promise<APIGatewayProxyResultV2> {
+async function listShares({ params: { vehicleId }, userId, requestId }: ApiRequest<'listShares'>) {
   // Verify caller owns the vehicle
   const isOwner = await verifyVehicleOwnership(userId, vehicleId);
   if (!isOwner) {
-    return error('FORBIDDEN', 'You do not own this vehicle', requestId);
+    throw new Failure('FORBIDDEN', 'You do not own this vehicle');
   }
 
   const docClient = getDocClient();
@@ -325,12 +254,12 @@ async function listVehicleShares(
     },
   }));
 
-  const shares: ShareRecord[] = (result.Items ?? []).map(item => ({
+  const shares: Share[] = (result.Items ?? []).map(item => ({
     shareId: item.shareId as string,
     ownerUserId: item.ownerUserId as string,
     sharedEmail: item.sharedEmail as string,
     vehicleId: item.vehicleId as string,
-    permission: item.permission as SharePermission,
+    permission: item.permission as Share['permission'],
     createdAt: item.createdAt as string,
     updatedAt: item.updatedAt as string,
   }));
@@ -342,16 +271,11 @@ async function listVehicleShares(
  * DELETE /v1/vehicles/{vehicleId}/sharing/{shareId}
  * Revoke a share by shareId (owner only).
  */
-async function deleteShare(
-  userId: string,
-  vehicleId: string,
-  shareId: string,
-  requestId: string,
-): Promise<APIGatewayProxyResultV2> {
+async function unshareVehicle({ params: { vehicleId, shareId }, userId, requestId, log }: ApiRequest<'unshareVehicle'>) {
   // Verify caller owns the vehicle
   const isOwner = await verifyVehicleOwnership(userId, vehicleId);
   if (!isOwner) {
-    return error('FORBIDDEN', 'You do not own this vehicle', requestId);
+    throw new Failure('FORBIDDEN', 'You do not own this vehicle');
   }
 
   const docClient = getDocClient();
@@ -369,7 +293,7 @@ async function deleteShare(
 
   const targetItem = (result.Items ?? []).find(item => item.shareId === shareId);
   if (!targetItem) {
-    return error('NOT_FOUND', 'Share not found', requestId);
+    throw new Failure('NOT_FOUND', 'Share not found');
   }
 
   // Delete using the actual PK/SK from the found item
@@ -381,7 +305,7 @@ async function deleteShare(
     },
   }));
 
-  logger.info(`Deleted share ${shareId} for vehicle ${vehicleId}`, requestId, userId);
+  log.info(`Deleted share ${shareId} for vehicle ${vehicleId}`);
 
   return success({ deleted: true }, requestId);
 }

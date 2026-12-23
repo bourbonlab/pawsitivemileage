@@ -1,60 +1,9 @@
-import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
-import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
-import { ulid } from 'ulid';
+import { QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { getDocClient, getTableName } from '../lib/dynamo.js';
-import { getUserId } from '../lib/auth.js';
-import { success, error } from '../lib/response.js';
-import { createLogger } from '../lib/logger.js';
+import { success } from '../lib/response.js';
+import { serve, type ApiRequest } from '../lib/serve.js';
 
-const logger = createLogger('adminStats');
-
-export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> => {
-  const requestId = event.requestContext?.requestId ?? ulid();
-  const userId = getUserId(event as unknown as Parameters<typeof getUserId>[0]);
-
-  if (!userId) {
-    return error('UNAUTHORIZED', 'Missing authentication', requestId);
-  }
-
-  try {
-    // Verify admin flag for all requests
-    const isAdmin = await checkIsAdmin(userId);
-    if (!isAdmin) {
-      logger.warn('Non-admin user attempted admin stats access', requestId, userId);
-      return error('FORBIDDEN', 'Admin access required', requestId);
-    }
-
-    const method = event.requestContext?.http?.method;
-
-    // GET /v1/admin/stats — platform statistics
-    if (method === 'GET') {
-      return await getStats(requestId, userId);
-    }
-
-    return error('VALIDATION_ERROR', 'Unsupported operation', requestId);
-  } catch (err) {
-    logger.error('Unhandled error in adminStats', requestId, userId, err);
-    return error('INTERNAL_ERROR', 'An internal error occurred', requestId);
-  }
-};
-
-/**
- * Check if the user has the isAdmin flag set in the Users table.
- */
-async function checkIsAdmin(userId: string): Promise<boolean> {
-  const tableName = getTableName('USERS_TABLE');
-  const docClient = getDocClient();
-
-  const result = await docClient.send(
-    new GetCommand({
-      TableName: tableName,
-      Key: { userId },
-      ProjectionExpression: 'isAdmin',
-    }),
-  );
-
-  return result.Item?.isAdmin === true;
-}
+export const handler = serve('adminStats', { adminStats });
 
 /**
  * GET /v1/admin/stats
@@ -65,10 +14,7 @@ async function checkIsAdmin(userId: string): Promise<boolean> {
  * - totalVehicles: count of all vehicles across the platform
  * - usageTrends: monthly fillup counts for the last 6 months
  */
-async function getStats(
-  requestId: string,
-  userId: string,
-): Promise<APIGatewayProxyResultV2> {
+async function adminStats({ requestId, log }: ApiRequest<'adminStats'>) {
   const docClient = getDocClient();
   const usersTable = getTableName('USERS_TABLE');
   const vehiclesTable = getTableName('VEHICLES_TABLE');
@@ -99,7 +45,7 @@ async function getStats(
     usageTrends,
   };
 
-  logger.info('Retrieved platform statistics', requestId, userId);
+  log.info('Retrieved platform statistics');
   return success(stats, requestId);
 }
 

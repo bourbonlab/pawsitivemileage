@@ -1,4 +1,16 @@
-import { Fillup, FillupInput, DerivedMetrics } from '../types/fillup';
+import type { Fillup } from '@pawsitivemileage/contracts';
+
+export type FillupInput = Pick<Fillup, 'date' | 'currencySpent' | 'gallonsAdded' | 'odometerReading' | 'isPartialFill'>;
+export type DerivedMetrics = Pick<Fillup, 'pricePerGallon' | 'milesSinceLastFillup' | 'mpg' | 'costPerMile' | 'daysSinceLastFillup'>;
+
+/** Totals of the partial fills since the last full one: they count towards the next full fill */
+export interface PartialTotals {
+  gallons: number;
+  miles: number;
+  spent: number;
+}
+
+const NO_PARTIALS: PartialTotals = { gallons: 0, miles: 0, spent: 0 };
 
 /**
  * Calculate the number of days between two ISO 8601 date strings.
@@ -16,8 +28,7 @@ export function daysBetween(dateA: string, dateB: string): number {
  *
  * @param current - The current fillup input
  * @param previous - The previous fillup input (null for first fillup)
- * @param accumulatedGallons - Gallons accumulated from preceding partial fills
- * @param accumulatedMiles - Miles accumulated from preceding partial fills
+ * @param partials - Totals of the partial fills since the last full one
  * @returns Derived metrics for the current fillup
  *
  * Requirements: 3.2, 3.3, 3.4, 3.5
@@ -25,8 +36,7 @@ export function daysBetween(dateA: string, dateB: string): number {
 export function calculateDerivedMetrics(
   current: FillupInput,
   previous: FillupInput | null,
-  accumulatedGallons: number,
-  accumulatedMiles: number,
+  partials: PartialTotals = NO_PARTIALS,
 ): DerivedMetrics {
   // Price per gallon is always calculable (guard against division by zero)
   const pricePerGallon =
@@ -57,12 +67,14 @@ export function calculateDerivedMetrics(
     };
   }
 
-  // Full fill — use accumulated values from any preceding partial fills (Req 3.5)
-  const totalGallons = accumulatedGallons + current.gallonsAdded;
-  const totalMiles = accumulatedMiles + milesSinceLastFillup;
+  // Full fill: the whole tank, so MPG and cost per mile both cover the preceding partial fills
+  // (Req 3.5). Imported data can have the odometer going backwards; that has no MPG.
+  const totalGallons = partials.gallons + current.gallonsAdded;
+  const totalMiles = partials.miles + milesSinceLastFillup;
+  const totalSpent = partials.spent + current.currencySpent;
 
-  const mpg = totalGallons > 0 ? totalMiles / totalGallons : null;
-  const costPerMile = milesSinceLastFillup > 0 ? current.currencySpent / milesSinceLastFillup : null;
+  const mpg = totalGallons > 0 && totalMiles > 0 ? totalMiles / totalGallons : null;
+  const costPerMile = totalMiles > 0 ? totalSpent / totalMiles : null;
 
   return {
     pricePerGallon,
@@ -76,9 +88,8 @@ export function calculateDerivedMetrics(
 /**
  * Recalculate all derived metrics for an ordered sequence of fillups.
  *
- * Walks through the array tracking accumulated gallons and miles for partial fills,
- * then calls calculateDerivedMetrics for each entry. Returns a new array with
- * updated derived metrics on each fillup.
+ * Walks through the array adding up partial fills until the next full one, and calls
+ * calculateDerivedMetrics for each entry. Returns a new array with updated derived metrics.
  *
  * @param fillups - Array of Fillup objects sorted by date ascending
  * @returns New array with recalculated derived metrics
@@ -88,37 +99,19 @@ export function calculateDerivedMetrics(
 export function recalculateAllMetrics(fillups: Fillup[]): Fillup[] {
   if (fillups.length === 0) return [];
 
-  let accumulatedGallons = 0;
-  let accumulatedMiles = 0;
+  let partials = NO_PARTIALS;
   return fillups.map((fillup, index) => {
-    const previous: FillupInput | null = index > 0 ? fillups[index - 1] : null;
+    const previous = index > 0 ? fillups[index - 1] : null;
+    const metrics = calculateDerivedMetrics(fillup, previous, partials);
 
-    const metrics = calculateDerivedMetrics(
-      fillup,
-      previous,
-      accumulatedGallons,
-      accumulatedMiles,
-    );
-
-    if (fillup.isPartialFill) {
-      // Accumulate gallons and miles for the next full fill
-      accumulatedGallons += fillup.gallonsAdded;
-      if (previous) {
-        accumulatedMiles += fillup.odometerReading - previous.odometerReading;
+    partials = fillup.isPartialFill
+      ? {
+        gallons: partials.gallons + fillup.gallonsAdded,
+        miles: partials.miles + (previous ? fillup.odometerReading - previous.odometerReading : 0),
+        spent: partials.spent + fillup.currencySpent,
       }
-    } else {
-      // Reset accumulators after a full fill
-      accumulatedGallons = 0;
-      accumulatedMiles = 0;
-    }
+      : NO_PARTIALS;
 
-    return {
-      ...fillup,
-      pricePerGallon: metrics.pricePerGallon,
-      milesSinceLastFillup: metrics.milesSinceLastFillup,
-      mpg: metrics.mpg,
-      costPerMile: metrics.costPerMile,
-      daysSinceLastFillup: metrics.daysSinceLastFillup,
-    };
+    return { ...fillup, ...metrics };
   });
 }

@@ -1,79 +1,26 @@
-import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import type { Vehicle } from '@pawsitivemileage/contracts';
 import { ulid } from 'ulid';
-import { getDocClient, getTableName } from '../lib/dynamo.js';
-import { getUserId } from '../lib/auth.js';
 import { getUserEmail, getSharedPermission } from '../lib/authSharing.js';
-import { success, error } from '../lib/response.js';
-import { parseBody } from '../lib/validation.js';
-import { validate } from '../lib/contract.js';
-import { DateRange } from '@pawsitivemileage/contracts';
-import { createLogger } from '../lib/logger.js';
+import { getDocClient, getTableName } from '../lib/dynamo.js';
+import { Failure } from '../lib/failure.js';
+import { fillups as fillupRecords } from '../lib/records/fillups.js';
+import { maintenanceRecords } from '../lib/records/maintenance.js';
+import { success } from '../lib/response.js';
 import { uploadObject, getPresignedDownloadUrl } from '../lib/s3.js';
-import type { Fillup } from '../types/fillup.js';
-import type { MaintenanceRecord } from '../types/maintenance.js';
-import type { Vehicle } from '../types/vehicle.js';
+import { serve, type ApiRequest } from '../lib/serve.js';
 
-const logger = createLogger('exportData');
-
-export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> => {
-  const requestId = event.requestContext?.requestId ?? ulid();
-  const userId = getUserId(event as Parameters<typeof getUserId>[0]);
-
-  if (!userId) {
-    return error('UNAUTHORIZED', 'Missing authentication', requestId);
-  }
-
-  const method = event.requestContext?.http?.method;
-  const vehicleId = event.pathParameters?.vehicleId;
-  const path = event.rawPath ?? '';
-
-  if (!vehicleId) {
-    return error('VALIDATION_ERROR', 'vehicleId is required', requestId);
-  }
-
-  try {
-    // Verify vehicle ownership
-    const vehicle = await getVehicle(userId, vehicleId);
-    if (!vehicle) {
-      return error('NOT_FOUND', 'Vehicle not found', requestId);
-    }
-
-    const startDate = event.queryStringParameters?.startDate ?? null;
-    const endDate = event.queryStringParameters?.endDate ?? null;
-
-    // GET /v1/vehicles/{vehicleId}/export/fillups
-    if (method === 'GET' && path.endsWith('/export/fillups')) {
-      return await handleExportFillups(userId, vehicleId, startDate, endDate, requestId);
-    }
-
-    // GET /v1/vehicles/{vehicleId}/export/maintenance
-    if (method === 'GET' && path.endsWith('/export/maintenance')) {
-      return await handleExportMaintenance(userId, vehicleId, startDate, endDate, requestId);
-    }
-
-    // POST /v1/vehicles/{vehicleId}/export/pdf
-    if (method === 'POST' && path.endsWith('/export/pdf')) {
-      const body = parseBody(event.body);
-      // Validate against the API contract (#18): optional startDate/endDate
-      const valid = validate(DateRange, body ?? {});
-      if (!valid.ok) {
-        return error('VALIDATION_ERROR', valid.message, requestId);
-      }
-      const pdfStartDate = valid.data.startDate ?? null;
-      const pdfEndDate = valid.data.endDate ?? null;
-      return await handleExportPdf(userId, vehicleId, vehicle, pdfStartDate, pdfEndDate, requestId);
-    }
-
-    return error('VALIDATION_ERROR', 'Unsupported operation', requestId);
-  } catch (err) {
-    logger.error('Unhandled error in exportData', requestId, userId, err);
-    return error('INTERNAL_ERROR', 'An internal error occurred', requestId);
-  }
-};
+export const handler = serve('exportData', { exportFillups, exportMaintenance, exportReport });
 
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
+
+/** Any access to the vehicle is enough to export its records */
+async function requireVehicle(userId: string, vehicleId: string): Promise<Vehicle> {
+  const vehicle = await getVehicle(userId, vehicleId);
+  if (!vehicle) throw new Failure('NOT_FOUND', 'Vehicle not found');
+  return vehicle;
+}
 
 async function getVehicle(userId: string, vehicleId: string): Promise<Vehicle | null> {
   const docClient = getDocClient();
@@ -118,60 +65,22 @@ async function getVehicle(userId: string, vehicleId: string): Promise<Vehicle | 
   return (ownerResult.Item as Vehicle) ?? null;
 }
 
-async function fetchFillups(vehicleId: string, startDate: string | null, endDate: string | null): Promise<Fillup[]> {
-  const docClient = getDocClient();
-  const tableName = getTableName('FILLUPS_TABLE');
-  const items: Fillup[] = [];
-  let lastKey: Record<string, unknown> | undefined;
-
-  do {
-    const result = await docClient.send(new QueryCommand({
-      TableName: tableName,
-      KeyConditionExpression: 'vehicleId = :vid',
-      ExpressionAttributeValues: { ':vid': vehicleId },
-      ExclusiveStartKey: lastKey,
-    }));
-    if (result.Items) items.push(...(result.Items as Fillup[]));
-    lastKey = result.LastEvaluatedKey as Record<string, unknown> | undefined;
-  } while (lastKey);
-
-  items.sort((a, b) => a.date.localeCompare(b.date));
-
-  return filterByDateRange(items, (f) => f.date, startDate, endDate);
+interface Range {
+  startDate?: string | null;
+  endDate?: string | null;
 }
 
-async function fetchMaintenance(vehicleId: string, startDate: string | null, endDate: string | null): Promise<MaintenanceRecord[]> {
-  const docClient = getDocClient();
-  const tableName = getTableName('MAINTENANCE_TABLE');
-  const items: MaintenanceRecord[] = [];
-  let lastKey: Record<string, unknown> | undefined;
-
-  do {
-    const result = await docClient.send(new QueryCommand({
-      TableName: tableName,
-      KeyConditionExpression: 'vehicleId = :vid',
-      ExpressionAttributeValues: { ':vid': vehicleId },
-      ExclusiveStartKey: lastKey,
-    }));
-    if (result.Items) items.push(...(result.Items as MaintenanceRecord[]));
-    lastKey = result.LastEvaluatedKey as Record<string, unknown> | undefined;
-  } while (lastKey);
-
-  items.sort((a, b) => a.datePerformed.localeCompare(b.datePerformed));
-
-  return filterByDateRange(items, (m) => m.datePerformed, startDate, endDate);
+/** Fill-ups in the range (inclusive), oldest first */
+async function fetchFillups(vehicleId: string, range: Range) {
+  return (await fillupRecords.all(vehicleId)).filter((f) => inRange(f.date, range));
 }
 
-function filterByDateRange<T>(items: T[], getDate: (item: T) => string, startDate: string | null, endDate: string | null): T[] {
-  let filtered = items;
-  if (startDate) {
-    filtered = filtered.filter((item) => getDate(item) >= startDate);
-  }
-  if (endDate) {
-    filtered = filtered.filter((item) => getDate(item) <= endDate);
-  }
-  return filtered;
+/** Maintenance records in the range (inclusive), oldest first */
+async function fetchMaintenance(vehicleId: string, range: Range) {
+  return (await maintenanceRecords.all(vehicleId)).filter((m) => inRange(m.datePerformed, range));
 }
+
+const inRange = (date: string, { startDate, endDate }: Range) => (!startDate || date >= startDate) && (!endDate || date <= endDate);
 
 
 // ── CSV Helpers ──────────────────────────────────────────────────────────────
@@ -209,16 +118,11 @@ const FILLUP_CSV_HEADERS = [
   'daysSinceLastFillup', 'stationName', 'address', 'notes',
 ];
 
-async function handleExportFillups(
-  userId: string,
-  vehicleId: string,
-  startDate: string | null,
-  endDate: string | null,
-  requestId: string,
-): Promise<APIGatewayProxyResultV2> {
-  logger.info('Exporting fillups CSV', requestId, userId);
+async function exportFillups({ params: { vehicleId }, query: range, userId, requestId, log }: ApiRequest<'exportFillups'>) {
+  await requireVehicle(userId, vehicleId);
+  log.info('Exporting fillups CSV');
 
-  const fillups = await fetchFillups(vehicleId, startDate, endDate);
+  const fillups = await fetchFillups(vehicleId, range);
 
   const rows = [buildCsvRow(FILLUP_CSV_HEADERS)];
   for (const f of fillups) {
@@ -247,16 +151,11 @@ const MAINTENANCE_CSV_HEADERS = [
   'cost', 'location', 'notes',
 ];
 
-async function handleExportMaintenance(
-  userId: string,
-  vehicleId: string,
-  startDate: string | null,
-  endDate: string | null,
-  requestId: string,
-): Promise<APIGatewayProxyResultV2> {
-  logger.info('Exporting maintenance CSV', requestId, userId);
+async function exportMaintenance({ params: { vehicleId }, query: range, userId, requestId, log }: ApiRequest<'exportMaintenance'>) {
+  await requireVehicle(userId, vehicleId);
+  log.info('Exporting maintenance CSV');
 
-  const records = await fetchMaintenance(vehicleId, startDate, endDate);
+  const records = await fetchMaintenance(vehicleId, range);
 
   const rows = [buildCsvRow(MAINTENANCE_CSV_HEADERS)];
   for (const m of records) {
@@ -279,19 +178,13 @@ async function handleExportMaintenance(
 
 // ── Export PDF Report ────────────────────────────────────────────────────────
 
-async function handleExportPdf(
-  userId: string,
-  vehicleId: string,
-  vehicle: Vehicle,
-  startDate: string | null,
-  endDate: string | null,
-  requestId: string,
-): Promise<APIGatewayProxyResultV2> {
-  logger.info('Generating PDF report data', requestId, userId);
+async function exportReport({ params: { vehicleId }, body: range, userId, requestId, log }: ApiRequest<'exportReport'>) {
+  const vehicle = await requireVehicle(userId, vehicleId);
+  log.info('Generating PDF report data');
 
   const [fillups, maintenance] = await Promise.all([
-    fetchFillups(vehicleId, startDate, endDate),
-    fetchMaintenance(vehicleId, startDate, endDate),
+    fetchFillups(vehicleId, range),
+    fetchMaintenance(vehicleId, range),
   ]);
 
   // Fuel summary
@@ -331,8 +224,8 @@ async function handleExportPdf(
       year: vehicle.year,
     },
     dateRange: {
-      startDate: startDate ?? (fillups.length > 0 ? fillups[0].date : null),
-      endDate: endDate ?? (fillups.length > 0 ? fillups[fillups.length - 1].date : null),
+      startDate: range.startDate ?? (fillups.length > 0 ? fillups[0].date : null),
+      endDate: range.endDate ?? (fillups.length > 0 ? fillups[fillups.length - 1].date : null),
     },
     fuelSummary: {
       totalSpent: Math.round(totalFuelSpent * 100) / 100,

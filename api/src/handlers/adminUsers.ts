@@ -1,73 +1,11 @@
-import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { ulid } from 'ulid';
+import type { User } from '@pawsitivemileage/contracts';
 import { getDocClient, getTableName } from '../lib/dynamo.js';
-import { getUserId } from '../lib/auth.js';
-import { success, error } from '../lib/response.js';
-import { parseBody } from '../lib/validation.js';
-import { validate } from '../lib/contract.js';
-import { AdminSetAdmin } from '@pawsitivemileage/contracts';
-import { createLogger } from '../lib/logger.js';
-import type { User } from '../types/user.js';
+import { Failure } from '../lib/failure.js';
+import { success } from '../lib/response.js';
+import { serve, type ApiRequest } from '../lib/serve.js';
 
-const logger = createLogger('adminUsers');
-
-export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> => {
-  const requestId = event.requestContext?.requestId ?? ulid();
-  const userId = getUserId(event as unknown as Parameters<typeof getUserId>[0]);
-
-  if (!userId) {
-    return error('UNAUTHORIZED', 'Missing authentication', requestId);
-  }
-
-  try {
-    // Verify admin flag for all requests
-    const isAdmin = await checkIsAdmin(userId);
-    if (!isAdmin) {
-      logger.warn('Non-admin user attempted admin users access', requestId, userId);
-      return error('FORBIDDEN', 'Admin access required', requestId);
-    }
-
-    const method = event.requestContext?.http?.method;
-    const targetUserId = event.pathParameters?.userId;
-    const path = event.rawPath ?? '';
-    const isAdminRoute = path.endsWith('/admin');
-
-    // GET /v1/admin/users — list all users with stats
-    if (method === 'GET' && !targetUserId) {
-      return await listUsers(requestId, userId);
-    }
-
-    // PATCH /v1/admin/users/{userId}/admin — set/remove admin flag
-    if (method === 'PATCH' && targetUserId && isAdminRoute) {
-      return await toggleAdminFlag(event, targetUserId, requestId, userId);
-    }
-
-    return error('VALIDATION_ERROR', 'Unsupported operation', requestId);
-  } catch (err) {
-    logger.error('Unhandled error in adminUsers', requestId, userId, err);
-    return error('INTERNAL_ERROR', 'An internal error occurred', requestId);
-  }
-};
-
-
-/**
- * Check if the user has the isAdmin flag set in the Users table.
- */
-async function checkIsAdmin(userId: string): Promise<boolean> {
-  const tableName = getTableName('USERS_TABLE');
-  const docClient = getDocClient();
-
-  const result = await docClient.send(
-    new GetCommand({
-      TableName: tableName,
-      Key: { userId },
-      ProjectionExpression: 'isAdmin',
-    }),
-  );
-
-  return result.Item?.isAdmin === true;
-}
+export const handler = serve('adminUsers', { adminListUsers, adminSetAdmin });
 
 /**
  * GET /v1/admin/users
@@ -76,10 +14,7 @@ async function checkIsAdmin(userId: string): Promise<boolean> {
  * For each user, queries Vehicles table by userId to count vehicles,
  * and Fillups table GSI1 (GSI1PK = userId) to count fillups.
  */
-async function listUsers(
-  requestId: string,
-  userId: string,
-): Promise<APIGatewayProxyResultV2> {
+async function adminListUsers({ requestId, log }: ApiRequest<'adminListUsers'>) {
   const docClient = getDocClient();
   const usersTable = getTableName('USERS_TABLE');
   const vehiclesTable = getTableName('VEHICLES_TABLE');
@@ -119,7 +54,7 @@ async function listUsers(
     }),
   );
 
-  logger.info(`Listed ${usersWithStats.length} users with stats`, requestId, userId);
+  log.info(`Listed ${usersWithStats.length} users with stats`);
   return success(usersWithStats, requestId);
 }
 
@@ -189,19 +124,7 @@ async function countFillupsAndLastActive(
  * PATCH /v1/admin/users/{userId}/admin
  * Set or remove the admin flag on a user. Body: { "isAdmin": true/false }
  */
-async function toggleAdminFlag(
-  event: APIGatewayProxyEventV2,
-  targetUserId: string,
-  requestId: string,
-  userId: string,
-): Promise<APIGatewayProxyResultV2> {
-  const body = parseBody(event.body);
-  // Validate against the API contract (#18): isAdmin (boolean)
-  const valid = validate(AdminSetAdmin, body ?? {});
-  if (!valid.ok) {
-    return error('VALIDATION_ERROR', valid.message, requestId);
-  }
-
+async function adminSetAdmin({ params: { userId: targetUserId }, body, requestId, log }: ApiRequest<'adminSetAdmin'>) {
   const tableName = getTableName('USERS_TABLE');
   const docClient = getDocClient();
 
@@ -214,7 +137,7 @@ async function toggleAdminFlag(
   );
 
   if (!existing.Item) {
-    return error('NOT_FOUND', 'User not found', requestId);
+    throw new Failure('NOT_FOUND', 'User not found');
   }
 
   const now = new Date().toISOString();
@@ -229,14 +152,14 @@ async function toggleAdminFlag(
         '#updatedAt': 'updatedAt',
       },
       ExpressionAttributeValues: {
-        ':isAdmin': valid.data.isAdmin,
+        ':isAdmin': body.isAdmin,
         ':updatedAt': now,
       },
       ReturnValues: 'ALL_NEW',
     }),
   );
 
-  const action = valid.data.isAdmin ? 'Granted' : 'Revoked';
-  logger.info(`${action} admin flag for user ${targetUserId}`, requestId, userId);
+  const action = body.isAdmin ? 'Granted' : 'Revoked';
+  log.info(`${action} admin flag for user ${targetUserId}`);
   return success(result.Attributes as User, requestId);
 }

@@ -1,6 +1,6 @@
-import type { ApiErrorCode } from '../types/api.js';
+import type { ErrorCode } from '@pawsitivemileage/contracts';
 
-const ERROR_STATUS_MAP: Record<ApiErrorCode, number> = {
+const ERROR_STATUS_MAP: Record<ErrorCode, number> = {
   VALIDATION_ERROR: 400,
   UNAUTHORIZED: 401,
   FORBIDDEN: 403,
@@ -66,7 +66,7 @@ export function success<T>(data: T, requestId: string, statusCode = 200, extra?:
   };
 }
 
-export function error(code: ApiErrorCode, message: string, requestId: string) {
+export function error(code: ErrorCode, message: string, requestId: string) {
   return {
     statusCode: ERROR_STATUS_MAP[code],
     headers: { 'Content-Type': 'application/json' },

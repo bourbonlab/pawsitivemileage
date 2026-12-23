@@ -1,67 +1,22 @@
-import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
-import { ulid } from 'ulid';
-import { getDocClient, getTableName } from '../lib/dynamo.js';
-import { getUserId } from '../lib/auth.js';
+import type { Fillup, MaintenanceRecord, Vehicle } from '@pawsitivemileage/contracts';
 import { getUserEmail, getSharedPermission } from '../lib/authSharing.js';
-import { success, error } from '../lib/response.js';
-import { parseBody } from '../lib/validation.js';
-import { validate } from '../lib/contract.js';
-import { SummaryCardRequest } from '@pawsitivemileage/contracts';
-import { createLogger } from '../lib/logger.js';
-import type { Fillup } from '../types/fillup.js';
-import type { MaintenanceRecord } from '../types/maintenance.js';
-import type { Vehicle } from '../types/vehicle.js';
+import { getDocClient, getTableName } from '../lib/dynamo.js';
+import { Failure } from '../lib/failure.js';
+import { fillups as fillupRecords } from '../lib/records/fillups.js';
+import { maintenanceRecords } from '../lib/records/maintenance.js';
+import { success } from '../lib/response.js';
+import { serve, type ApiRequest } from '../lib/serve.js';
 
-const logger = createLogger('analytics');
-
-export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> => {
-  const requestId = event.requestContext?.requestId ?? ulid();
-  const userId = getUserId(event as Parameters<typeof getUserId>[0]);
-
-  if (!userId) {
-    return error('UNAUTHORIZED', 'Missing authentication', requestId);
-  }
-
-  const method = event.requestContext?.http?.method;
-  const vehicleId = event.pathParameters?.vehicleId;
-  const path = event.rawPath ?? '';
-
-  if (!vehicleId) {
-    return error('VALIDATION_ERROR', 'vehicleId is required', requestId);
-  }
-
-  try {
-    // Verify vehicle ownership
-    const vehicle = await getVehicle(userId, vehicleId);
-    if (!vehicle) {
-      return error('NOT_FOUND', 'Vehicle not found', requestId);
-    }
-
-    // POST /v1/vehicles/{vehicleId}/summary-card
-    if (method === 'POST' && path.endsWith('/summary-card')) {
-      return await handleSummaryCard(event, vehicleId, requestId, userId);
-    }
-
-    // GET /v1/vehicles/{vehicleId}/analytics/yoy
-    if (method === 'GET' && path.endsWith('/analytics/yoy')) {
-      return await handleYearOverYear(vehicleId, requestId, userId);
-    }
-
-    // GET /v1/vehicles/{vehicleId}/analytics
-    if (method === 'GET' && path.endsWith('/analytics')) {
-      return await handleDashboard(vehicleId, requestId, userId);
-    }
-
-    return error('VALIDATION_ERROR', 'Unsupported operation', requestId);
-  } catch (err) {
-    logger.error('Unhandled error in analytics', requestId, userId, err);
-    return error('INTERNAL_ERROR', 'An internal error occurred', requestId);
-  }
-};
+export const handler = serve('analytics', { getAnalytics, getYearOverYear, getSummaryCard });
 
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
+
+/** Any access to the vehicle is enough to read its analytics */
+async function requireVehicle(userId: string, vehicleId: string): Promise<void> {
+  if (!(await getVehicle(userId, vehicleId))) throw new Failure('NOT_FOUND', 'Vehicle not found');
+}
 
 async function getVehicle(userId: string, vehicleId: string): Promise<Vehicle | null> {
   const docClient = getDocClient();
@@ -108,49 +63,6 @@ async function getVehicle(userId: string, vehicleId: string): Promise<Vehicle | 
   return (ownerResult.Item as Vehicle) ?? null;
 }
 
-async function fetchAllFillups(vehicleId: string): Promise<Fillup[]> {
-  const docClient = getDocClient();
-  const tableName = getTableName('FILLUPS_TABLE');
-  const items: Fillup[] = [];
-  let lastKey: Record<string, unknown> | undefined;
-
-  do {
-    const result = await docClient.send(new QueryCommand({
-      TableName: tableName,
-      KeyConditionExpression: 'vehicleId = :vid',
-      ExpressionAttributeValues: { ':vid': vehicleId },
-      ExclusiveStartKey: lastKey,
-    }));
-    if (result.Items) items.push(...(result.Items as Fillup[]));
-    lastKey = result.LastEvaluatedKey as Record<string, unknown> | undefined;
-  } while (lastKey);
-
-  // Sort by date ascending (SK is fillupDate#fillupId so query order is correct, but be safe)
-  items.sort((a, b) => a.date.localeCompare(b.date));
-  return items;
-}
-
-async function fetchAllMaintenance(vehicleId: string): Promise<MaintenanceRecord[]> {
-  const docClient = getDocClient();
-  const tableName = getTableName('MAINTENANCE_TABLE');
-  const items: MaintenanceRecord[] = [];
-  let lastKey: Record<string, unknown> | undefined;
-
-  do {
-    const result = await docClient.send(new QueryCommand({
-      TableName: tableName,
-      KeyConditionExpression: 'vehicleId = :vid',
-      ExpressionAttributeValues: { ':vid': vehicleId },
-      ExclusiveStartKey: lastKey,
-    }));
-    if (result.Items) items.push(...(result.Items as MaintenanceRecord[]));
-    lastKey = result.LastEvaluatedKey as Record<string, unknown> | undefined;
-  } while (lastKey);
-
-  items.sort((a, b) => a.datePerformed.localeCompare(b.datePerformed));
-  return items;
-}
-
 function toYearMonth(dateStr: string): string {
   return dateStr.slice(0, 7); // "YYYY-MM"
 }
@@ -162,14 +74,11 @@ function toYear(dateStr: string): string {
 
 // ── GET /v1/vehicles/{vehicleId}/analytics ───────────────────────────────────
 
-async function handleDashboard(
-  vehicleId: string,
-  requestId: string,
-  userId: string,
-): Promise<APIGatewayProxyResultV2> {
-  logger.info('Fetching analytics dashboard', requestId, userId);
+async function getAnalytics({ params: { vehicleId }, userId, requestId, log }: ApiRequest<'getAnalytics'>) {
+  await requireVehicle(userId, vehicleId);
+  log.info('Fetching analytics dashboard');
 
-  const fillups = await fetchAllFillups(vehicleId);
+  const fillups = await fillupRecords.all(vehicleId);
 
   // MPG over time — only fillups with non-null mpg
   const mpgOverTime = fillups
@@ -257,16 +166,13 @@ function trendIndicator(current: number, previous: number): 'up' | 'down' | 'fla
   return 'flat';
 }
 
-async function handleYearOverYear(
-  vehicleId: string,
-  requestId: string,
-  userId: string,
-): Promise<APIGatewayProxyResultV2> {
-  logger.info('Fetching year-over-year analytics', requestId, userId);
+async function getYearOverYear({ params: { vehicleId }, userId, requestId, log }: ApiRequest<'getYearOverYear'>) {
+  await requireVehicle(userId, vehicleId);
+  log.info('Fetching year-over-year analytics');
 
   const [fillups, maintenance] = await Promise.all([
-    fetchAllFillups(vehicleId),
-    fetchAllMaintenance(vehicleId),
+    fillupRecords.all(vehicleId),
+    maintenanceRecords.all(vehicleId),
   ]);
 
   // Group fillups by year
@@ -357,25 +263,14 @@ async function handleYearOverYear(
 
 // ── POST /v1/vehicles/{vehicleId}/summary-card ───────────────────────────────
 
-async function handleSummaryCard(
-  event: APIGatewayProxyEventV2,
-  vehicleId: string,
-  requestId: string,
-  userId: string,
-): Promise<APIGatewayProxyResultV2> {
-  const body = parseBody(event.body);
-  // Validate against the API contract (#18): year (number)
-  const valid = validate(SummaryCardRequest, body ?? {});
-  if (!valid.ok) {
-    return error('VALIDATION_ERROR', valid.message, requestId);
-  }
-
-  const year = String(valid.data.year);
-  logger.info(`Generating summary card for year ${year}`, requestId, userId);
+async function getSummaryCard({ params: { vehicleId }, body, userId, requestId, log }: ApiRequest<'getSummaryCard'>) {
+  await requireVehicle(userId, vehicleId);
+  const year = String(body.year);
+  log.info(`Generating summary card for year ${year}`);
 
   const [fillups, maintenance] = await Promise.all([
-    fetchAllFillups(vehicleId),
-    fetchAllMaintenance(vehicleId),
+    fillupRecords.all(vehicleId),
+    maintenanceRecords.all(vehicleId),
   ]);
 
   // Filter to the requested year

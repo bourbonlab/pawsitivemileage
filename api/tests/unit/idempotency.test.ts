@@ -1,32 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { APIGatewayProxyEventV2 } from 'aws-lambda';
+import { FakeDynamo } from '../helpers/fake-dynamo';
 
-/** In-memory table honouring the conditional put used for the pending record */
-const table = new Map<string, Record<string, unknown>>();
-const send = vi.fn(async (cmd: { constructor: { name: string }; input: Record<string, any> }) => {
-  const { input } = cmd;
-  switch (cmd.constructor.name) {
-    case 'PutCommand':
-      if (input.ConditionExpression && table.has(input.Item.id)) {
-        throw Object.assign(new Error('exists'), { name: 'ConditionalCheckFailedException' });
-      }
-      table.set(input.Item.id, { ...input.Item });
-      return {};
-    case 'GetCommand':
-      return { Item: table.get(input.Key.id) };
-    case 'UpdateCommand': {
-      const v = input.ExpressionAttributeValues;
-      table.set(input.Key.id, { ...table.get(input.Key.id), state: v[':completed'], statusCode: v[':status'], body: v[':body'] });
-      return {};
-    }
-    case 'DeleteCommand':
-      table.delete(input.Key.id);
-      return {};
-    default:
-      throw new Error(`unexpected ${cmd.constructor.name}`);
-  }
-});
-vi.mock('../../src/lib/dynamo', () => ({ getDocClient: () => ({ send }), getTableName: () => 'idempotency-test' }));
+const db = new FakeDynamo();
+vi.mock('../../src/lib/dynamo', () => ({ getDocClient: () => db, getTableName: (n: string) => n }));
 
 const { withIdempotency } = await import('../../src/lib/idempotency');
 
@@ -39,14 +16,15 @@ const created = (id: string) => ({ statusCode: 201, headers: { 'Content-Type': '
 const status = (r: unknown) => (r as { statusCode: number }).statusCode;
 const json = (r: unknown) => JSON.parse((r as { body: string }).body);
 
-beforeEach(() => { table.clear(); send.mockClear(); });
+beforeEach(() => db.reset());
+afterEach(() => { vi.useRealTimers(); });
 
 describe('withIdempotency', () => {
   it('passes straight through without the header', async () => {
     const handle = vi.fn(async () => created('F1'));
     expect(status(await withIdempotency(event(), 'u1', 'r', handle))).toBe(201);
     expect(handle).toHaveBeenCalledOnce();
-    expect(send).not.toHaveBeenCalled();
+    expect(db.sent).toHaveLength(0);
   });
 
   it('rejects malformed keys without running the request', async () => {
@@ -95,12 +73,50 @@ describe('withIdempotency', () => {
     expect(status(await withIdempotency(event('k2'), 'u1', 'r', async () => created('F2')))).toBe(201);
   });
 
-  it('stores client errors too: a retried invalid request gets the same 400', async () => {
-    const invalid = vi.fn(async () => ({ statusCode: 400, body: '{"error":"gallonsAdded is required","code":"VALIDATION_ERROR"}' }));
-    await withIdempotency(event('k1'), 'u1', 'r', invalid);
-    const retry = await withIdempotency(event('k1'), 'u1', 'r', invalid);
-    expect(invalid).toHaveBeenCalledOnce();
-    expect(status(retry)).toBe(400);
+  it("doesn't store client errors: a retry runs again, and may succeed now", async () => {
+    const refused = vi.fn(async () => ({ statusCode: 400, body: '{"error":"Odometer reading must be greater than the previous reading"}' }));
+    expect(status(await withIdempotency(event('k1'), 'u1', 'r', refused))).toBe(400);
+    expect(status(await withIdempotency(event('k1'), 'u1', 'r', async () => created('F1')))).toBe(201);
+  });
+
+  it('gives every attempt the same record ID', async () => {
+    const ids: string[] = [];
+    await expect(withIdempotency(event('k1'), 'u1', 'r', async (id) => { ids.push(id); throw new Error('boom'); })).rejects.toThrow();
+    await withIdempotency(event('k1'), 'u1', 'r', async (id) => { ids.push(id); return created(id); });
+    expect(ids[0]).toMatch(/^[0-9A-Z]{26}$/);
+    expect(ids[1]).toBe(ids[0]);
+  });
+
+  describe('when the first attempt never said how it ended', () => {
+    /** Runs a request whose outcome isn't recorded, as when the function is killed */
+    const lost = async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-05-01T12:00:00Z') });
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      db.before = (name) => { if (name === 'UpdateCommand') throw new Error('lost'); };
+      const response = await withIdempotency(event('k1'), 'u1', 'r', async (id) => created(id));
+      db.before = undefined;
+      return response;
+    };
+
+    it('still answers the client', async () => expect(status(await lost())).toBe(201));
+
+    it('lets one retry take over after a minute, with the same record ID', async () => {
+      const first = await lost();
+      expect(status(await withIdempotency(event('k1'), 'u1', 'r', async (id) => created(id)))).toBe(409);
+      vi.setSystemTime(new Date('2026-05-01T12:01:01Z'));
+      const [a, b] = await Promise.all([1, 2].map(() => withIdempotency(event('k1'), 'u1', 'r', async (id) => created(id))));
+      expect([status(a), status(b)].sort()).toEqual([201, 409]);
+      expect(json(status(a) === 201 ? a : b)).toEqual(json(first));
+    });
+
+    it("starts afresh after 24 hours, even if DynamoDB hasn't removed the record yet", async () => {
+      const first = await lost();
+      vi.setSystemTime(new Date('2026-05-02T12:00:01Z'));
+      const again = await withIdempotency(event('k1'), 'u1', 'r', async (id) => created(id));
+      expect(status(again)).toBe(201);
+      expect(json(again)).not.toEqual(json(first));
+    });
   });
 
   it('scopes keys per user', async () => {

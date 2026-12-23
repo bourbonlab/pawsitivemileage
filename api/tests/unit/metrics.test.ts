@@ -4,7 +4,8 @@ import {
   calculateDerivedMetrics,
   recalculateAllMetrics,
 } from '../../src/lib/metrics';
-import { Fillup, FillupInput } from '../../src/types/fillup';
+import type { Fillup } from '@pawsitivemileage/contracts';
+import type { FillupInput } from '../../src/lib/metrics';
 
 // Helper to create a minimal Fillup object for recalculateAllMetrics
 function makeFillup(overrides: Partial<Fillup> & Pick<Fillup, 'date' | 'currencySpent' | 'gallonsAdded' | 'odometerReading'>): Fillup {
@@ -13,6 +14,7 @@ function makeFillup(overrides: Partial<Fillup> & Pick<Fillup, 'date' | 'currency
     fillupId: `f-${overrides.odometerReading}`,
     userId: 'u1',
     isPartialFill: false,
+    isBusiness: false,
     pricePerGallon: null,
     milesSinceLastFillup: null,
     mpg: null,
@@ -51,7 +53,7 @@ describe('calculateDerivedMetrics', () => {
         isPartialFill: false,
       };
 
-      const result = calculateDerivedMetrics(current, null, 0, 0);
+      const result = calculateDerivedMetrics(current, null);
 
       expect(result.pricePerGallon).toBeCloseTo(45.50 / 13.5, 5);
       expect(result.milesSinceLastFillup).toBeNull();
@@ -78,7 +80,7 @@ describe('calculateDerivedMetrics', () => {
         isPartialFill: false,
       };
 
-      const result = calculateDerivedMetrics(current, previous, 0, 0);
+      const result = calculateDerivedMetrics(current, previous);
 
       expect(result.pricePerGallon).toBeCloseTo(43.50 / 10.7, 5);
       expect(result.milesSinceLastFillup).toBe(145);
@@ -105,7 +107,7 @@ describe('calculateDerivedMetrics', () => {
         isPartialFill: true,
       };
 
-      const result = calculateDerivedMetrics(current, previous, 0, 0);
+      const result = calculateDerivedMetrics(current, previous);
 
       expect(result.pricePerGallon).toBeCloseTo(20.00 / 5.0, 5);
       expect(result.milesSinceLastFillup).toBe(100);
@@ -116,7 +118,7 @@ describe('calculateDerivedMetrics', () => {
   });
 
   describe('full fill after partials (Req 3.5)', () => {
-    it('uses accumulated gallons and miles for MPG', () => {
+    it('uses the whole tank for MPG and cost per mile', () => {
       const previous: FillupInput = {
         date: '2024-08-15T00:00:00Z',
         currencySpent: 20.00,
@@ -132,13 +134,13 @@ describe('calculateDerivedMetrics', () => {
         isPartialFill: false,
       };
 
-      // Accumulated from the partial: 5 gallons, 100 miles (44900 - 44800)
-      const result = calculateDerivedMetrics(current, previous, 5.0, 100);
+      // Accumulated from the partial: 5 gallons, 100 miles (44900 - 44800), $20
+      const result = calculateDerivedMetrics(current, previous, { gallons: 5.0, miles: 100, spent: 20 });
 
       // totalGallons = 5 + 8 = 13, totalMiles = 100 + 150 = 250
       expect(result.mpg).toBeCloseTo(250 / 13, 5);
       expect(result.milesSinceLastFillup).toBe(150);
-      expect(result.costPerMile).toBeCloseTo(35.00 / 150, 5);
+      expect(result.costPerMile).toBeCloseTo((20 + 35) / 250, 5);
     });
   });
 
@@ -152,7 +154,7 @@ describe('calculateDerivedMetrics', () => {
         isPartialFill: false,
       };
 
-      const result = calculateDerivedMetrics(current, null, 0, 0);
+      const result = calculateDerivedMetrics(current, null);
       expect(result.pricePerGallon).toBeNull();
     });
 
@@ -172,7 +174,7 @@ describe('calculateDerivedMetrics', () => {
         isPartialFill: false,
       };
 
-      const result = calculateDerivedMetrics(current, previous, 0, 0);
+      const result = calculateDerivedMetrics(current, previous);
       expect(result.milesSinceLastFillup).toBe(0);
       expect(result.costPerMile).toBeNull();
     });
@@ -288,7 +290,7 @@ describe('recalculateAllMetrics', () => {
     // totalGallons = 9 + 8 = 17, totalMiles = 200 + 150 = 350
     expect(result[3].milesSinceLastFillup).toBe(150);
     expect(result[3].mpg).toBeCloseTo(350 / 17, 5);
-    expect(result[3].costPerMile).toBeCloseTo(35.00 / 150, 5);
+    expect(result[3].costPerMile).toBeCloseTo((20 + 15 + 35) / 350, 5);
   });
 
   it('resets accumulators after a full fill (Req 3.6)', () => {

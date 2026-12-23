@@ -10,7 +10,7 @@ One API contract is shared by the web app, the `pm` command line and the Android
 
 ```
 packages/contracts   zod schemas + route table  ← single source of truth
-   ├─▶ request validation in the API handlers (api/src/lib/contract.ts)
+   ├─▶ routing, sign-in/admin checks and validation in the API handlers (api/src/lib/serve.ts)
    ├─▶ openapi.json  (OpenAPI 3.1, generated, committed; a test fails if it's stale)
    │      ├─▶ docs/api-reference.md  (docs/tools/api-reference.mjs)
    │      └─▶ Kotlin client for Android (openapi-generator, at build time)
@@ -18,7 +18,7 @@ packages/contracts   zod schemas + route table  ← single source of truth
 ```
 
 - **Contract-first in TypeScript, using zod 4.** One schema gives the TypeScript type, runtime validation, and JSON Schema for OpenAPI through zod's built-in `toJSONSchema`, with no extra generator dependency.
-- **Route table** (`packages/contracts/src/routes.ts`): each operation is declared once, with its method, path, path/query/body schemas, success status and `data` schema, auth requirement, and an `operationId`. There are 40 operations, including the public `GET /v1/meta`. The OpenAPI document and the SDK methods are both derived from it, and a test checks it against the routes in `infra/lib/stacks/api-stack.ts`.
+- **Route table** (`packages/contracts/src/routes.ts`): each operation is declared once, with its method, path, path/query/body schemas, success status and `data` schema, auth requirement, and an `operationId`. There are 40 operations, including the public `GET /v1/meta`. The OpenAPI document, the SDK methods and the handlers' request checks are derived from it, and a test checks it against the routes in `infra/lib/stacks/api-stack.ts`.
 - **The envelope is part of the contract:** success responses are `{ data, requestId }`, and errors are `{ error, code, requestId }` with `code` drawn from a closed enum.
 - **Open response schemas, strict checking:** response schemas accept unknown keys, so additive `/v1` changes never break an installed client. The API is held to the contract the other way: `contract-check` fails on any field the contract doesn't declare, and `success()` strips DynamoDB storage keys from every response.
 - **`openapi.json`:** every entity and request is a named component, so generated Kotlin classes get readable names, and each route gets a `<OperationId>Response` envelope. It passes Redocly's recommended lint rules with no warnings.
@@ -31,14 +31,15 @@ packages/contracts   zod schemas + route table  ← single source of truth
 | `packages/contracts/src/routes.ts` | The route table |
 | `packages/contracts/src/openapi.ts` | Builds the OpenAPI document |
 | `packages/sdk/src/client.ts` | `createClient()` |
-| `api/src/lib/contract.ts` | `validate(Schema, body)` for handlers |
+| `api/src/lib/serve.ts` | `serve(name, operations)`: runs a handler's operations from the route table, with typed, validated input |
+| `api/src/lib/contract.ts` | `validate(Schema, body)` and the wording of its messages |
 | `cli/src/contract-check.ts` | Live conformance check |
 | `docs/tools/api-reference.mjs` | Generates `docs/api-reference.md` |
 
 ## Changing an endpoint
 
 1. Change the schema or route in `packages/contracts`. New field rules go here, not in the handler.
-2. Change the handler; it validates with `validate(Schema, body)` from `api/src/lib/contract.ts`. A new route also needs its entry in `api-stack.ts`.
+2. Change the handler: a function named after the operation, passed to `serve()`, which has already checked and validated the request. Throw a `Failure` for an error response. A new route also needs its entry in `api-stack.ts` (an `api` test checks that the Lambda named there handles it).
 3. Regenerate the OpenAPI document and the API reference: `npm run openapi -w @pawsitivemileage/contracts` (it runs `docs/tools/api-reference.mjs` after writing `openapi.json`).
 4. Run `npm test -w @pawsitivemileage/contracts` (route table vs `api-stack.ts`, `openapi.json` and `api-reference.md` freshness), then `npm test` and `npm run lint --workspaces --if-present`. TypeScript callers that no longer match the contract fail to compile.
 5. The Android app picks up the new `openapi.json` on its next build. Build it (`./gradlew :app:assembleStagingDebug`) if the change touches anything it uses; the Android workflow does this on the PR.
@@ -76,16 +77,22 @@ Creates for vehicles, fill-ups, maintenance records and shares accept an `Idempo
 - `withIdempotency()` (`api/src/lib/idempotency.ts`) stores records in `pawsitivemileage-idempotency-{env}`, per user, expiring after 24 hours.
 - A conditional "pending" put stops concurrent duplicates.
 - A retry gets the stored response, with `Idempotent-Replayed: true`. A different body gets `409`, as does a request that's still in flight.
-- A 5xx clears the record, so the client can retry.
+- Only successes are stored. After an error, a retry with the same key runs again.
+- Each key is given the ID of the record it will create. If the outcome of the first attempt was never recorded (the function was killed), a retry can take over after 60 seconds, and finds the record by that ID instead of creating a second one.
+- DynamoDB removes expired records late, so the 24 hours are also checked in code.
 - The SDK takes `idempotencyKey` on these four operations. `pm` retries once with the same key; Android uses each queued entry's ID.
 
 ### Conflict detection
 
 - Single-record responses carry `ETag: "<updatedAt>"`.
 - Vehicle update/archive and fill-up/maintenance updates accept `If-Match`: the raw `updatedAt`, `"…"` or `W/"…"`. A stale value gets `409 CONFLICT`. Without `If-Match`, the last write wins.
-- Vehicles, and maintenance updates where the date doesn't change, use a DynamoDB condition, so the check is atomic. When the maintenance date changes, the delete of the old item carries the condition instead.
-- Fill-ups check right after the read, because their batch rewrite can't be conditional.
+- Vehicles use a DynamoDB condition, so the check is atomic.
+- Every fill-up and maintenance change is one transaction (`api/src/lib/records/store.ts`), conditional on each record it writes being unchanged since it was read. If one did change, the edit is redone on the current records and `If-Match` is checked again; after six tries it's a `409`, with or without `If-Match`.
 - CORS allows `Idempotency-Key`, `If-Match` and `X-Client`, and exposes `ETag` and `Idempotent-Replayed`.
+
+### Dates
+
+Dates in requests are real calendar dates, `YYYY-MM-DD`, from 1900 on (`DateInput`); anything else is a `400`. OpenAPI still describes them as plain strings, so generated clients don't change type.
 
 ### Pagination
 
@@ -150,6 +157,7 @@ cd cli && npx tsx src/contract-check.ts --env staging      # or --env production
 | 2026-10-21, before the account cutover | **Contract and tooling** (nothing wired into the API or web): the contracts package, `openapi.json`, `contract-check` and the SDK. |
 | 2026-10-21, v1.1.0 (PR #30) | **Adopted and hardened:** handlers validate with the contract (#18), the web app moved to the SDK (#19), responses lost their DynamoDB keys (#20), plus media URLs, access tokens (#22), `/v1/meta`, idempotency (#24), `If-Match` (#25) and pagination (#26). Then the `pm` CLI (#27). |
 | v1.2.0 – v1.4.0 | **Android** (#28, #38) on the generated Kotlin client; account deletion (#41). |
+| 2026-12-23 | **Handlers run from the route table** (`serve()`), dates are checked, and all fill-up and maintenance changes go through one module, in transactions. |
 
 Findings along the way:
 - Before the contract, the web app kept its own copy of the types, and it had drifted from the API: year-over-year was `{ summaries: […] }` with per-year trends, not `{ years, trends }`; admin stats had `usageTrends`; responses leaked `GSI*PK/SK`, `fillupDateId` and `serviceDateId`. The contract describes what the API returns, and the drift was fixed in the web app.
