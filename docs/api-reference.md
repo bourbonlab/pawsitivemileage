@@ -4,7 +4,7 @@
 
 Generated from [`packages/contracts/openapi.json`](../packages/contracts/openapi.json) (OpenAPI 3.1.0), which is generated from the contract in [`packages/contracts`](../packages/contracts). How the contract works and how to change an endpoint: [api-contract.md](api-contract.md).
 
-Interactive views of the same document: [Redoc](https://redocly.github.io/redoc/?url=https://raw.githubusercontent.com/bourbonlab/pawsitivemileage/main/packages/contracts/openapi.json) · [Swagger UI](https://petstore.swagger.io/?url=https://raw.githubusercontent.com/bourbonlab/pawsitivemileage/main/packages/contracts/openapi.json). Both load the copy on `main`.
+Interactive views of the same document: [Redoc](https://redocly.github.io/redoc/?url=https://raw.githubusercontent.com/krhanrahan/pawsitivemileage/main/packages/contracts/openapi.json) · [Swagger UI](https://petstore.swagger.io/?url=https://raw.githubusercontent.com/krhanrahan/pawsitivemileage/main/packages/contracts/openapi.json). Both load the copy on `main`.
 
 ## Overview
 

@@ -4,7 +4,7 @@ A serverless vehicle fuel tracking and maintenance management application built 
 
 Live at **[pawsitivemileage.app](https://pawsitivemileage.app)**, with an [Android app](#android-app) and a [command line](#pm-command-line) on the same API. Built with React 19, AWS Lambda (Node.js 24.x), DynamoDB, and CDK — designed to run for under $12/month at 1,000 users.
 
-- **API reference:** [docs/api-reference.md](docs/api-reference.md), generated from the [OpenAPI 3.1 contract](packages/contracts/openapi.json) (or browse it in [Redoc](https://redocly.github.io/redoc/?url=https://raw.githubusercontent.com/bourbonlab/pawsitivemileage/main/packages/contracts/openapi.json))
+- **API reference:** [docs/api-reference.md](docs/api-reference.md), generated from the [OpenAPI 3.1 contract](packages/contracts/openapi.json) (or browse it in [Redoc](https://redocly.github.io/redoc/?url=https://raw.githubusercontent.com/krhanrahan/pawsitivemileage/main/packages/contracts/openapi.json))
 - **Hosting:** the dedicated AWS account `376784708284`, us-east-1. The app moved there from `*.bourbonlab.net` on 2026-10-21, and the old address redirects ([docs/account-migration.md](docs/account-migration.md))
 
 **License:** [GNU AGPL v3](LICENSE)
@@ -356,7 +356,7 @@ pawsitivemileage/
 ### 1. Clone and install
 
 ```bash
-git clone https://github.com/bourbonlab/pawsitivemileage.git
+git clone https://github.com/krhanrahan/pawsitivemileage.git
 cd pawsitivemileage
 
 # Install all workspaces (packages/*, api, web, cli, pm, infra) from the root lockfile
@@ -615,7 +615,7 @@ The API is defined once, in the contract in [`packages/contracts`](packages/cont
 |---|---|
 | **[docs/api-reference.md](docs/api-reference.md)** | Reading on GitHub: every endpoint's parameters, body, response and errors, and every schema |
 | [`packages/contracts/openapi.json`](packages/contracts/openapi.json) | Tools and code generators (OpenAPI 3.1) |
-| [Redoc](https://redocly.github.io/redoc/?url=https://raw.githubusercontent.com/bourbonlab/pawsitivemileage/main/packages/contracts/openapi.json) · [Swagger UI](https://petstore.swagger.io/?url=https://raw.githubusercontent.com/bourbonlab/pawsitivemileage/main/packages/contracts/openapi.json) | Browsing interactively (they load `openapi.json` from `main`) |
+| [Redoc](https://redocly.github.io/redoc/?url=https://raw.githubusercontent.com/krhanrahan/pawsitivemileage/main/packages/contracts/openapi.json) · [Swagger UI](https://petstore.swagger.io/?url=https://raw.githubusercontent.com/krhanrahan/pawsitivemileage/main/packages/contracts/openapi.json) | Browsing interactively (they load `openapi.json` from `main`) |
 | [`@pawsitivemileage/sdk`](packages/sdk) | Calling it from TypeScript, one typed method per operation |
 
 Base URL: `https://api.pawsitivemileage.app/v1` (staging: `https://api-staging.pawsitivemileage.app/v1`). Every endpoint except `GET /v1/meta` needs a Cognito token as `Authorization: Bearer <token>`; admin endpoints also check `isAdmin` on the caller's profile. How the contract works, its conventions (idempotency, `If-Match`, pagination, version gating) and how to change an endpoint: [docs/api-contract.md](docs/api-contract.md).

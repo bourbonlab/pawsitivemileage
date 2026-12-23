@@ -63,12 +63,23 @@ Check what the next version would be locally:
 git fetch --tags && node cli/src/release/version.ts next
 ```
 
+## Dependency updates
+
+[Renovate](https://docs.renovatebot.com) opens the update PRs, configured in [`renovate.json`](../renovate.json). It covers npm (all workspaces), the pinned GitHub Actions, `NPM_VERSION` in the workflows, `.nvmrc`, and the Android version catalog and Gradle wrapper.
+
+- **Weekly and grouped:** every merge to `main` is a release that needs a production approval, so there is one PR a week for all non-major npm and Actions updates and one for Android. Each other major gets its own PR.
+- **7-day delay:** a version is proposed only once it is a week old, which avoids most broken or malicious releases. Security fixes skip the delay and the schedule.
+- **Node majors** wait for a tick on the *Dependency Dashboard* issue, because the Lambda runtime has to move with them.
+- **Nothing merges automatically.** Renovate PRs run the same checks as any other, and their titles (`fix(deps): …`, `chore(deps): …`) release a patch version.
+
+Renovate needs its [GitHub app](https://github.com/apps/renovate) installed on the repo.
+
 ## How GitHub reaches AWS
 
 There are no long-lived AWS keys in GitHub. Deploy jobs get short-lived credentials through GitHub's OIDC provider:
 
 1. A deploy job runs in the GitHub environment `staging` or `production`. Each environment only accepts runs from `main`.
-2. GitHub issues the job an OIDC token whose subject is `repo:bourbonlab@179869454/pawsitivemileage@1427729468:environment:<env>`. The repo uses GitHub's immutable subject format, with owner and repo IDs, so a deleted and recreated repo of the same name can't match. If GitHub's subject format or the repo ID ever changes, update `githubRepo` in [`bin/github-access.ts`](../infra/bin/github-access.ts) and redeploy (see Troubleshooting).
+2. GitHub issues the job an OIDC token whose subject is `repo:krhanrahan@9723219/pawsitivemileage@1427729468:environment:<env>`. The repo uses GitHub's immutable subject format, with owner and repo IDs, so a deleted and recreated repo of the same name can't match. If GitHub's subject format or the repo ID ever changes, update `githubRepos` in [`bin/github-access.ts`](../infra/bin/github-access.ts) and redeploy (see Troubleshooting).
 3. [`configure-aws-credentials`](https://github.com/aws-actions/configure-aws-credentials) exchanges it for the role `pawsitivemileage-app-github-deploy-<env>`, whose trust policy accepts only that exact subject. It also refuses to continue if the credentials are for any account other than `AWS_ACCOUNT_ID`.
 4. `deploy.sh` runs `cdk deploy` through the CDK bootstrap roles, then syncs the frontend and invalidates caches.
 
@@ -134,5 +145,15 @@ aws cloudtrail lookup-events --region us-east-1 --max-results 1 \
   --query 'Events[].CloudTrailEvent' --output text | jq -r .userIdentity.userName
 aws iam get-role --role-name pawsitivemileage-app-github-deploy-staging \
   --query 'Role.AssumeRolePolicyDocument.Statement[0].Condition'
-gh api repos/bourbonlab/pawsitivemileage/actions/oidc/customization/sub
+gh api repos/krhanrahan/pawsitivemileage/actions/oidc/customization/sub
 ```
+
+## Moving the repo to another owner
+
+A transfer keeps the repo ID but changes the owner in the OIDC subject, so the roles have to trust the new subject first:
+
+1. Add the new `owner@ownerId/repo@repoId` to `githubRepos` in [`bin/github-access.ts`](../infra/bin/github-access.ts), keep the old one, and redeploy the access stack by hand (One-time setup, step 1).
+2. Transfer the repo and accept it from the new account within a day. Never create a repo under the old name: that ends GitHub's redirects.
+3. Set `SOURCE_CODE_URL` in `.env` and run `./setup-github.sh` signed in to `gh` as the new owner. This makes the new owner the production approver.
+4. Check that both `ANDROID_KEYSTORE_*` secrets are still in the `production` environment; `setup-github.sh` doesn't set them.
+5. Run Deploy manually for `staging`. Once it works, remove the old entry from `githubRepos` and redeploy the access stack.

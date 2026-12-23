@@ -10,7 +10,7 @@ function template(): Template {
   const app = new cdk.App();
   const stack = new GitHubAccessStack(app, 'GitHubAccess', {
     env: { account: '123456789012', region: 'us-east-1' },
-    githubRepo: 'owner@1/repo@2',
+    githubRepos: ['owner@1/repo@2', 'old-owner@3/repo@2'],
     resourcePrefix: 'prefix',
     environments: ['staging', 'production'],
   });
@@ -43,7 +43,7 @@ describe('GitHubAccessStack', () => {
   });
 
   it.each(['staging', 'production'])(
-    'lets only the %s GitHub environment of the repo assume its role',
+    'lets only the %s GitHub environment of the listed repos assume its role',
     (envName) => {
       template().hasResourceProperties(ROLE, {
         RoleName: `prefix-github-deploy-${envName}`,
@@ -54,7 +54,10 @@ describe('GitHubAccessStack', () => {
               Condition: {
                 StringEquals: {
                   'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
-                  'token.actions.githubusercontent.com:sub': `repo:owner@1/repo@2:environment:${envName}`,
+                  'token.actions.githubusercontent.com:sub': [
+                    `repo:owner@1/repo@2:environment:${envName}`,
+                    `repo:old-owner@3/repo@2:environment:${envName}`,
+                  ],
                 },
               },
             }),

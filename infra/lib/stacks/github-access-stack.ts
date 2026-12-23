@@ -9,12 +9,15 @@ const GITHUB_OIDC_HOST = 'token.actions.githubusercontent.com';
 
 export interface GitHubAccessStackProps extends cdk.StackProps {
   /**
-   * Repo allowed to assume the deploy roles, as it appears in the OIDC subject claim. With
+   * Repos allowed to assume the deploy roles, as they appear in the OIDC subject claim. With
    * GitHub's immutable subject format (`use_immutable_subject`) that is `owner@ownerId/repo@repoId`,
    * which can't be matched by a repo recreated under the same name. Check the prefix with
    * `gh api repos/OWNER/REPO/actions/oidc/customization/sub`.
+   *
+   * Normally one entry. A transfer changes the owner in the subject, so list the old and new
+   * subjects while the repo moves, then remove the old one.
    */
-  githubRepo: string;
+  githubRepos: string[];
   /** Same value as RESOURCE_PREFIX in .env (without the environment suffix). */
   resourcePrefix: string;
   /** Environments to create a deploy role for; each maps to a GitHub environment of the same name. */
@@ -55,12 +58,14 @@ export class GitHubAccessStack extends cdk.Stack {
     for (const envName of props.environments) {
       const role = new iam.Role(this, `DeployRole-${envName}`, {
         roleName: `${props.resourcePrefix}-github-deploy-${envName}`,
-        description: `GitHub Actions deploys of ${props.githubRepo} to ${envName}`,
+        description: `GitHub Actions deploys of ${props.githubRepos[0]} to ${envName}`,
         maxSessionDuration: cdk.Duration.hours(1),
         assumedBy: new iam.WebIdentityPrincipal(provider.oidcProviderArn, {
           StringEquals: {
             [`${GITHUB_OIDC_HOST}:aud`]: 'sts.amazonaws.com',
-            [`${GITHUB_OIDC_HOST}:sub`]: `repo:${props.githubRepo}:environment:${envName}`,
+            [`${GITHUB_OIDC_HOST}:sub`]: props.githubRepos.map(
+              (repo) => `repo:${repo}:environment:${envName}`,
+            ),
           },
         }).withSessionTags(),
       });
