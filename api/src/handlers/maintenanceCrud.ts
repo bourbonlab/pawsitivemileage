@@ -1,6 +1,5 @@
 import { GetCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
-import type { MaintenanceRecord, MaintenanceSchema, Vehicle } from '@pawsitivemileage/contracts';
-import { requireRecordAccess } from '../lib/authSharing.js';
+import type { MaintenanceRecord, MaintenanceSchema } from '@pawsitivemileage/contracts';
 import { ifMatch } from '../lib/concurrency.js';
 import { getDocClient, getTableName } from '../lib/dynamo.js';
 import { Failure } from '../lib/failure.js';
@@ -11,6 +10,7 @@ import { calculateReminder } from '../lib/reminders.js';
 import { success } from '../lib/response.js';
 import { deleteReceipt, requireOwnReceipt } from '../lib/s3.js';
 import { serve, type ApiRequest } from '../lib/serve.js';
+import { requireVehicle } from '../lib/vehicleAccess.js';
 
 export const handler = serve('maintenanceCrud', {
   listMaintenance, createMaintenance, updateMaintenance, deleteMaintenance, listReminders, listVehicleSchemas,
@@ -18,7 +18,7 @@ export const handler = serve('maintenanceCrud', {
 
 /** GET …/maintenance — all records in date order (Req 4.9), or a page with limit/cursor (#26) */
 async function listMaintenance({ params, query, userId, requestId, log }: ApiRequest<'listMaintenance'>) {
-  await requireRecordAccess(userId, params.vehicleId, 'read');
+  await requireVehicle(userId, params.vehicleId, 'read');
   log.info('Listing maintenance records');
   try {
     const { items, nextCursor } = await maintenanceRecords.page(params.vehicleId, query);
@@ -35,7 +35,7 @@ async function listMaintenance({ params, query, userId, requestId, log }: ApiReq
  * Validates: Requirements 4.4, 4.5
  */
 async function createMaintenance({ params, body, newId, userId, requestId, log }: ApiRequest<'createMaintenance'>) {
-  const vehicle = await requireRecordAccess(userId, params.vehicleId, 'write-maintenance');
+  const vehicle = await requireVehicle(userId, params.vehicleId, 'edit-records');
   requireOwnReceipt(body.receiptPhotoKey, undefined, vehicle);
 
   const { schemaId, customTypeName, ...fields } = body;
@@ -60,7 +60,7 @@ async function createMaintenance({ params, body, newId, userId, requestId, log }
 
 /** PUT …/maintenance/{recordId} — change the given fields; `receiptPhotoKey: null` removes the receipt */
 async function updateMaintenance({ event, params, body, userId, requestId, log }: ApiRequest<'updateMaintenance'>) {
-  const vehicle = await requireRecordAccess(userId, params.vehicleId, 'write-maintenance');
+  const vehicle = await requireVehicle(userId, params.vehicleId, 'edit-records');
 
   const { record, previous } = await maintenanceRecords.change(vehicle, params.recordId, {
     expectedUpdatedAt: ifMatch(event),
@@ -110,7 +110,7 @@ async function editedType(body: ApiRequest<'updateMaintenance'>['body'], existin
 
 /** DELETE …/maintenance/{recordId} */
 async function deleteMaintenance({ params, userId, requestId, log }: ApiRequest<'deleteMaintenance'>) {
-  const vehicle = await requireRecordAccess(userId, params.vehicleId, 'write-maintenance');
+  const vehicle = await requireVehicle(userId, params.vehicleId, 'edit-records');
   await maintenanceRecords.remove(vehicle, params.recordId);
   log.info(`Deleted maintenance record ${params.recordId}`);
   return success({ deleted: true }, requestId);
@@ -121,7 +121,7 @@ async function deleteMaintenance({ params, userId, requestId, log }: ApiRequest<
  * /v1/admin/schemas, this is available to the owner and anyone the vehicle is shared with.
  */
 async function listVehicleSchemas({ params, userId, requestId }: ApiRequest<'listVehicleSchemas'>) {
-  await requireRecordAccess(userId, params.vehicleId, 'read');
+  await requireVehicle(userId, params.vehicleId, 'read');
   return success(await fetchActiveSchemas(), requestId);
 }
 
@@ -133,9 +133,7 @@ async function listVehicleSchemas({ params, userId, requestId }: ApiRequest<'lis
  * Supports vehicle-level maintenanceOverrides for custom intervals (Req 4.6, 4.7, 4.8).
  */
 async function listReminders({ params, userId, requestId, log }: ApiRequest<'listReminders'>) {
-  const { vehicleId, ownerUserId } = await requireRecordAccess(userId, params.vehicleId, 'read');
-  const vehicle = await getVehicle(ownerUserId, vehicleId);
-  if (!vehicle) throw new Failure('NOT_FOUND', 'Vehicle not found');
+  const { vehicleId, vehicle } = await requireVehicle(userId, params.vehicleId, 'read');
   log.info('Calculating reminders');
 
   const [schemas, records, fillupHistory] = await Promise.all([
@@ -167,12 +165,6 @@ async function listReminders({ params, userId, requestId, log }: ApiRequest<'lis
 
 
 // ─── Helper Functions ────────────────────────────────────────────────────────
-
-/** The full vehicle, for its maintenanceOverrides */
-async function getVehicle(userId: string, vehicleId: string): Promise<Vehicle | undefined> {
-  const { Item } = await getDocClient().send(new GetCommand({ TableName: getTableName('VEHICLES_TABLE'), Key: { userId, vehicleId } }));
-  return Item as Vehicle | undefined;
-}
 
 async function getSchema(schemaId: string): Promise<MaintenanceSchema> {
   const { Item } = await getDocClient().send(new GetCommand({ TableName: getTableName('SCHEMAS_TABLE'), Key: { schemaId } }));

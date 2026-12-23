@@ -77,3 +77,15 @@ export async function queryPage<T>(
     ...(result.LastEvaluatedKey && { nextCursor: encodeCursor(result.LastEvaluatedKey) }),
   };
 }
+
+/** Number of items a query matches, following every DynamoDB page */
+export async function countItems(query: Omit<QueryCommandInput, 'Select' | 'ExclusiveStartKey'>): Promise<number> {
+  let count = 0;
+  let ExclusiveStartKey: Record<string, unknown> | undefined;
+  do {
+    const result = await getDocClient().send(new QueryCommand({ ...query, Select: 'COUNT', ExclusiveStartKey }));
+    count += result.Count ?? 0;
+    ExclusiveStartKey = result.LastEvaluatedKey;
+  } while (ExclusiveStartKey);
+  return count;
+}

@@ -1,5 +1,4 @@
 import type { Fillup } from '@pawsitivemileage/contracts';
-import { requireRecordAccess } from '../lib/authSharing.js';
 import { ifMatch } from '../lib/concurrency.js';
 import { Failure } from '../lib/failure.js';
 import { InvalidCursorError } from '../lib/pagination.js';
@@ -7,6 +6,7 @@ import { fillups } from '../lib/records/fillups.js';
 import { success } from '../lib/response.js';
 import { deleteReceipt, requireOwnReceipt } from '../lib/s3.js';
 import { serve, type ApiRequest } from '../lib/serve.js';
+import { requireVehicle } from '../lib/vehicleAccess.js';
 
 export const handler = serve('fillupCrud', {
   listFillups, getFillup, createFillup, updateFillup, deleteFillup,
@@ -14,7 +14,7 @@ export const handler = serve('fillupCrud', {
 
 /** GET …/fillups — all fill-ups in date order, or a page with limit/cursor (#26) */
 async function listFillups({ params, query, userId, requestId, log }: ApiRequest<'listFillups'>) {
-  await requireRecordAccess(userId, params.vehicleId, 'read');
+  await requireVehicle(userId, params.vehicleId, 'read');
   log.info('Listing fillups');
   try {
     const { items, nextCursor } = await fillups.page(params.vehicleId, query);
@@ -27,7 +27,7 @@ async function listFillups({ params, query, userId, requestId, log }: ApiRequest
 
 /** GET …/fillups/{fillupId} */
 async function getFillup({ params, userId, requestId, log }: ApiRequest<'getFillup'>) {
-  await requireRecordAccess(userId, params.vehicleId, 'read');
+  await requireVehicle(userId, params.vehicleId, 'read');
   log.info(`Getting fillup ${params.fillupId}`);
   return success(await fillups.find(params.vehicleId, params.fillupId), requestId);
 }
@@ -37,7 +37,7 @@ async function getFillup({ params, userId, requestId, log }: ApiRequest<'getFill
  * even when a shared user adds it.
  */
 async function createFillup({ params, body, newId, userId, requestId, log }: ApiRequest<'createFillup'>) {
-  const vehicle = await requireRecordAccess(userId, params.vehicleId, 'write-fuel');
+  const vehicle = await requireVehicle(userId, params.vehicleId, 'edit-records');
   requireOwnReceipt(body.receiptPhotoKey, undefined, vehicle);
 
   const now = new Date().toISOString();
@@ -64,7 +64,7 @@ async function createFillup({ params, body, newId, userId, requestId, log }: Api
 
 /** PUT …/fillups/{fillupId} — change the given fields; `receiptPhotoKey: null` removes the receipt */
 async function updateFillup({ event, params, body, userId, requestId, log }: ApiRequest<'updateFillup'>) {
-  const vehicle = await requireRecordAccess(userId, params.vehicleId, 'write-fuel');
+  const vehicle = await requireVehicle(userId, params.vehicleId, 'edit-records');
 
   const { record, previous } = await fillups.change(vehicle, params.fillupId, {
     expectedUpdatedAt: ifMatch(event),
@@ -95,7 +95,7 @@ async function updateFillup({ event, params, body, userId, requestId, log }: Api
 
 /** DELETE …/fillups/{fillupId} */
 async function deleteFillup({ params, userId, requestId, log }: ApiRequest<'deleteFillup'>) {
-  const vehicle = await requireRecordAccess(userId, params.vehicleId, 'write-fuel');
+  const vehicle = await requireVehicle(userId, params.vehicleId, 'edit-records');
   await fillups.remove(vehicle, params.fillupId);
   log.info(`Deleted fillup ${params.fillupId}`);
   return success({ deleted: true }, requestId);

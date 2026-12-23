@@ -333,7 +333,7 @@ pawsitivemileage/
 | Testing | Vitest | 5.x | Unit + property-based (fast-check 4.x) |
 | IDs | ULID | 3.x | Sortable unique IDs for fillups, vehicles, etc. |
 | DNS | CloudFlare | — | Proxied, Full Strict SSL |
-| Android | Kotlin + Jetpack Compose | Kotlin 2.2, AGP 8.13, SDK 36 (min 26) | AppAuth, Retrofit (generated), Room, WorkManager, Coil |
+| Android | Kotlin + Jetpack Compose | Kotlin 2.5, AGP 9.5, compiled with SDK 37.2, targets 36 (min 26) | AppAuth, Retrofit (generated), Room, WorkManager, Coil |
 
 ---
 
@@ -347,7 +347,7 @@ pawsitivemileage/
 - **CDK bootstrap** in that account, once: `npx cdk bootstrap aws://<account-id>/us-east-1` (run outside `infra/`)
 - **Google OAuth credentials** (Client ID + Secret for Cognito identity provider)
 - **ACM certificate** in **us-east-1** covering the apex and wildcard (e.g. `pawsitivemileage.app` + `*.pawsitivemileage.app`) — used by CloudFront, API Gateway, and the Cognito custom domain
-- For the Android app only: **JDK 17** and the **Android SDK** (platform 36), e.g. through Android Studio ([android/README.md](android/README.md))
+- For the Android app only: **JDK 17** and the **Android SDK** (platform 37.2), e.g. through Android Studio ([android/README.md](android/README.md))
 
 ---
 
@@ -663,6 +663,8 @@ All tables use on-demand billing. The six data tables have Point-in-Time Recover
 - `costPerMile`: `totalSpent / totalMiles` over the same fill-ups as `mpg` (null for partial fills)
 - `daysSinceLastFillup`: calendar days between fillups
 
+**Totals for a period** (analytics, summary card, export report): miles count on the date of the fill-up that ends them, so the miles between December's last fill-up and January's first belong to January. Every mile is in exactly one month and one year.
+
 **Maintenance reminders** (calculated on-the-fly):
 - Only for maintenance types with at least one recorded service on the vehicle (linked to the type, not a custom name). A type that was never recorded shows no reminder.
 - The current odometer is the higher of the latest fill-up's and the latest service's reading
@@ -818,15 +820,17 @@ Each API route group maps to a dedicated Lambda function (13 in all). All functi
 - **`records/`** — `fillups` and `maintenanceRecords`: the only code that reads and writes those tables' records (except account deletion and admin counts). `store.ts` holds the sort keys, removal of copies left under a stale key, one-transaction changes that are redone if someone else changed a record meanwhile, and recalculation
 - **`dynamo.ts`** — Singleton `DynamoDBDocumentClient` (reused across warm invocations), `getTableName()` helper
 - **`auth.ts`** — `getUserId()` extracts the Cognito `sub` from the JWT authorizer event; `getIdentity()` adds email and name, from `/oauth2/userInfo` for access tokens
-- **`authSharing.ts`** — `getUserEmail()`, `getSharedPermission()`, `isOperationAllowed()`, `verifyAccess()`, `requireRecordAccess()` — shared vehicle authorization helpers used by all data handlers
+- **`vehicleAccess.ts`** — `requireVehicle(userId, vehicleId, action)`: the one place that decides who may do what with a vehicle (`read`, `edit-records`, `import`, `manage`). Returns the vehicle and its owner, or fails with 404 (no access at all) or 403 (a share that doesn't allow it)
 - **`response.ts`** — `success(data, requestId)` and `error(code, message, requestId)` response builders. `success()` strips DynamoDB keys and adds absolute `photoUrl`/`receiptPhotoUrl` next to every photo key
 - **`idempotency.ts`** — `withIdempotency()`: `Idempotency-Key` handling for creates
 - **`concurrency.ts`** — `If-Match` parsing, and its check for vehicles
-- **`pagination.ts`** — `queryPage()`: `limit`/`cursor`/`order` lists with vehicle-bound cursors
+- **`pagination.ts`** — `queryPage()`: `limit`/`cursor`/`order` lists with vehicle-bound cursors; `countItems()`
 - **`contract.ts`** — `validate(schema, body)`: validates request bodies against the API contract (`@pawsitivemileage/contracts`), with field-specific messages such as `gallonsAdded must be at least 0.01`
 - **`validation.ts`** — `parseBody()` (64 KB size limit, invalid JSON → null) and `sanitizeFilename()`
 - **`logger.ts`** — `createLogger(handler)` returns structured JSON logger with `info()`, `warn()`, `error()` methods
 - **`metrics.ts`** — `calculateDerivedMetrics()` for single fillup, `recalculateAllMetrics()` for full sequence recalculation with partial fill accumulation
+- **`totals.ts`** — `periodTotals()`, `milesIn()` and `monthlySpending()`: every total for a year, a month or an export's date range. Pure functions on a vehicle's whole history
+- **`dates.ts`** — `daysBetween()` calendar dates
 - **`reminders.ts`** — `calculateReminder()` with 500-mile and 30-day thresholds (only for types with a recorded service)
 - **`csv-parser.ts`** — `parseFuelupsCsv()` and `parseMaintenanceCsv()` for Fuelly CSV import with field mapping, validation, and skip logic. Text fields get the contract's length limits (notes 1000, maintenance type name 255); a row over them is skipped with the reason
 - **`s3.ts`** — `getPresignedUploadUrl()`, `getPresignedDownloadUrl()`, `uploadObject()`, `buildS3Key()`, `photoKeyFieldError()`, `requireOwnReceipt()` and `isOwnCsvImportKey()` (submitted keys must sit under the vehicle owner's prefix)
@@ -995,8 +999,8 @@ cd android && ./gradlew :app:testStagingDebugUnitTest :app:lintStagingDebug
 |------|-------|
 | `packages/contracts/tests/` | Request rules, response schemas, the route table against `api-stack.ts`, and that the committed `openapi.json` is current |
 | `packages/sdk/tests/` | The SDK against a mocked `fetch`: paths, envelopes, errors, idempotency keys, pagination |
-| `api/tests/unit/` | Metrics, reminders, validation against the contract, idempotency, concurrency, pagination, response shaping, S3 keys, sharing authorization, account deletion, `/v1/meta`. `records.test.ts` and `serve.test.ts` run the handlers on an in-memory DynamoDB (`api/tests/helpers/fake-dynamo.ts`) |
-| `web/tests/unit/`, `web/tests/components/` | API client, admin API paths, the fill-up metrics preview, refreshing after a change, photo URLs, sharing permissions; AppVersion, PaginationControls, ReminderBanner, account deletion |
+| `api/tests/unit/` | Metrics, reminders, validation against the contract, idempotency, concurrency, pagination, response shaping, S3 keys, period totals, every vehicle route against every share permission (`vehicleAccess.test.ts`), account deletion, `/v1/meta`. `records.test.ts` and `serve.test.ts` run the handlers on an in-memory DynamoDB (`api/tests/helpers/fake-dynamo.ts`) |
+| `web/tests/unit/`, `web/tests/components/` | API client, admin API paths, the fill-up metrics preview, refreshing after a change, photo URLs, sharing permissions; adding and editing records down to the request sent (`RecordForms.test.tsx`), AppVersion, PaginationControls, ReminderBanner, account deletion |
 | `cli/tests/` | Account-migration remapping, contract-check helpers, file relocation planning, release versions |
 | `pm/tests/` | PKCE sign-in, sessions, commands |
 | `infra/test/` | Stack synthesis, Lambda table permissions, Cognito auth config, GitHub OIDC deploy roles |

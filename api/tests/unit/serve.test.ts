@@ -86,9 +86,9 @@ describe('requests', () => {
     expect(await request(await load('fillupCrud'), 'GET', at)).toMatchObject({ status: 500, error: 'An internal error occurred', code: 'INTERNAL_ERROR' });
   });
 
-  it("someone else's vehicle is a 403 and nothing is read from it", async () => {
+  it("someone else's vehicle is a 404 and nothing is read from it", async () => {
     const res = await request(await load('fillupCrud'), 'GET', at, { userId: '22222222-aaaa-4bbb-8ccc-222222222222' });
-    expect(res.status).toBe(403);
+    expect(res).toMatchObject({ status: 404, error: 'Vehicle not found' });
     expect(db.sent.some((c) => c.input.TableName === 'FILLUPS_TABLE')).toBe(false);
   });
 });

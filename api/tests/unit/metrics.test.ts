@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
-  daysBetween,
   calculateDerivedMetrics,
   recalculateAllMetrics,
 } from '../../src/lib/metrics';
+import { daysBetween } from '../../src/lib/dates';
 import type { Fillup } from '@pawsitivemileage/contracts';
 import type { FillupInput } from '../../src/lib/metrics';
 
@@ -35,10 +35,8 @@ describe('daysBetween', () => {
     expect(daysBetween('2024-08-08', '2024-08-29')).toBe(21);
   });
 
-  it('is commutative (order does not matter)', () => {
-    expect(daysBetween('2024-01-01', '2024-03-01')).toBe(
-      daysBetween('2024-03-01', '2024-01-01'),
-    );
+  it('is negative when the second date is earlier', () => {
+    expect(daysBetween('2024-03-01', '2024-01-01')).toBe(-60);
   });
 });
 

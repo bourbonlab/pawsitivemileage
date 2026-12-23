@@ -14,11 +14,6 @@ vi.mock('../../src/lib/dynamo', () => ({
   getDocClient: () => ({ send: mockSend }),
   getTableName: (name: string) => `${name.toLowerCase()}-test`,
 }));
-vi.mock('../../src/lib/authSharing', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../src/lib/authSharing')>()),
-  verifyAccess: vi.fn(async () => ({ allowed: true, isOwner: true, ownerUserId: SUB, permission: null })),
-  getUserEmail: vi.fn(async () => 'owner@example.com'),
-}));
 
 process.env.PHOTOS_BUCKET = 'photos-test';
 process.env.EXPORTS_BUCKET = 'exports-test';
