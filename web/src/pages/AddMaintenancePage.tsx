@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import {
   Select,
   SelectContent,
@@ -13,21 +12,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { PhotoUpload } from '@/components/PhotoUpload';
-import { LocationPicker } from '@/components/LocationPicker';
+import { MaintenanceDetails, MaintenanceOptions, useMaintenanceForm } from '@/components/MaintenanceFields';
+import { LocationFields } from '@/components/RecordFields';
+import { SaveError } from '@/components/SaveError';
 import { useCreateMaintenance, useMaintenanceSchemas } from '@/api/maintenance';
 import { useSharedVehicles } from '@/api/sharing';
 import { canEditRecords } from '@/lib/sharing';
 
 const CUSTOM_TYPE_VALUE = '__custom__';
-
-function todayISO(): string {
-  const d = new Date();
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
-}
 
 export default function AddMaintenancePage() {
   const { vehicleId } = useParams<{ vehicleId: string }>();
@@ -45,20 +37,8 @@ export default function AddMaintenancePage() {
   const [customTypeName, setCustomTypeName] = useState('');
 
   const isCustom = selectedSchemaId === CUSTOM_TYPE_VALUE;
-  const selectedSchema = activeSchemas.find((s) => s.schemaId === selectedSchemaId);
 
-  // Required fields
-  const [date, setDate] = useState(todayISO());
-  const [odometerAtService, setOdometerAtService] = useState('');
-  const [cost, setCost] = useState('');
-
-  // Optional fields
-  const [notes, setNotes] = useState('');
-  const [receiptPhotoKey, setReceiptPhotoKey] = useState<string | undefined>();
-  const [locationLat, setLocationLat] = useState<number | undefined>();
-  const [locationLng, setLocationLng] = useState<number | undefined>();
-  const [stationName, setStationName] = useState<string | undefined>();
-  const [address, setAddress] = useState<string | undefined>();
+  const form = useMaintenanceForm();
 
   function handleSchemaChange(value: string) {
     setSelectedSchemaId(value);
@@ -70,39 +50,19 @@ export default function AddMaintenancePage() {
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
 
-    const odometer = parseFloat(odometerAtService);
-    const costVal = parseFloat(cost);
-
-    if (isNaN(odometer) || isNaN(costVal)) return;
-    if (!selectedSchemaId) return;
-    if (isCustom && !customTypeName.trim()) return;
+    const details = form.body();
+    if (!details || !selectedSchemaId || (isCustom && !customTypeName.trim())) return;
 
     createMaintenance.mutate(
-      {
-        schemaId: isCustom ? undefined : selectedSchemaId,
-        customTypeName: isCustom ? customTypeName.trim() : undefined,
-        datePerformed: date,
-        odometerAtService: odometer,
-        cost: costVal,
-        locationLat,
-        locationLng,
-        stationName,
-        address,
-        notes: notes.trim() || undefined,
-        receiptPhotoKey,
-      },
-      {
-        onSuccess: () => navigate(`/vehicles/${vehicleId}`),
-      },
+      { ...details, ...(isCustom ? { customTypeName: customTypeName.trim() } : { schemaId: selectedSchemaId }) },
+      { onSuccess: () => navigate(`/vehicles/${vehicleId}`) },
     );
   }
 
   const canSubmit =
     !!selectedSchemaId &&
     (!isCustom || !!customTypeName.trim()) &&
-    !!date &&
-    !!odometerAtService &&
-    !!cost &&
+    form.complete &&
     !createMaintenance.isPending;
 
   if (!canEditRecords(sharedEntry?.permission)) {
@@ -184,45 +144,7 @@ export default function AddMaintenancePage() {
             <CardTitle className="text-base">Service Details</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-4">
-            <div className="grid gap-1.5">
-              <Label htmlFor="maint-date">Date</Label>
-              <Input
-                id="maint-date"
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                required
-              />
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="maint-odometer">Odometer at Service</Label>
-              <Input
-                id="maint-odometer"
-                type="number"
-                inputMode="numeric"
-                min="0"
-                placeholder="Current mileage"
-                value={odometerAtService}
-                onChange={(e) => setOdometerAtService(e.target.value)}
-                required
-              />
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="maint-cost">Cost ($)</Label>
-              <Input
-                id="maint-cost"
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                min="0"
-                placeholder="0.00"
-                value={cost}
-                onChange={(e) => setCost(e.target.value)}
-                required
-              />
-            </div>
+            <MaintenanceDetails id="maint" form={form} />
           </CardContent>
         </Card>
 
@@ -232,48 +154,14 @@ export default function AddMaintenancePage() {
             <CardTitle className="text-base">Optional</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-4">
-            <div className="grid gap-1.5">
-              <Label htmlFor="maint-notes">Notes</Label>
-              <Textarea
-                id="maint-notes"
-                placeholder="Any notes about this service…"
-                rows={3}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-              />
-            </div>
-
-            {vehicleId && (
-              <div className="grid gap-1.5">
-                <Label>Receipt Photo</Label>
-                <PhotoUpload
-                  uploadType="receipt-photo"
-                  vehicleId={vehicleId}
-                  onUploadComplete={setReceiptPhotoKey}
-                />
-              </div>
-            )}
+            <MaintenanceOptions id="maint" vehicleId={vehicleId ?? ''} form={form} />
           </CardContent>
         </Card>
 
         {/* Location (optional) */}
-        <LocationPicker
-          onLocationChange={(loc) => {
-            setLocationLat(loc.locationLat);
-            setLocationLng(loc.locationLng);
-            setStationName(loc.stationName);
-            setAddress(loc.address);
-          }}
-        />
+        <LocationFields extras={form.extras} onChange={form.changeExtras} />
 
-        {/* Error display */}
-        {createMaintenance.isError && (
-          <p className="text-sm text-destructive" role="alert">
-            {createMaintenance.error instanceof Error
-              ? createMaintenance.error.message
-              : 'Failed to save maintenance record. Please try again.'}
-          </p>
-        )}
+        <SaveError error={createMaintenance.error} />
 
         {/* Submit */}
         <Button type="submit" className="w-full" disabled={!canSubmit}>

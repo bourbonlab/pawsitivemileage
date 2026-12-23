@@ -35,7 +35,6 @@ function renderList(readOnly: boolean) {
       fillups={[fillup]}
       vehicleId={fillup.vehicleId}
       onDelete={vi.fn()}
-      onEdit={vi.fn()}
       readOnly={readOnly}
     />,
   );

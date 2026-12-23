@@ -1,9 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import type { OperationBody } from '@pawsitivemileage/sdk';
+import type { Fillup, OperationBody } from '@pawsitivemileage/sdk';
 import { api } from './client';
 import { refreshVehicleRecords } from './refresh';
-
-type FillupUpdate = OperationBody<'updateFillup'>;
+import { useCreate } from './useCreate';
 
 export function useFillups(vehicleId: string | undefined) {
   return useQuery({
@@ -23,26 +22,20 @@ export function useFillup(vehicleId: string | undefined, fillupId: string | unde
 
 export function useCreateFillup(vehicleId: string) {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (data: OperationBody<'createFillup'>) => api.createFillup({ params: { vehicleId }, body: data }),
+  return useCreate({
+    create: (body: OperationBody<'createFillup'>, idempotencyKey) => api.createFillup({ params: { vehicleId }, body, idempotencyKey }),
     onSuccess: () => refreshVehicleRecords(qc, vehicleId),
   });
 }
 
-export function useUpdateFillup(vehicleId: string, fillupId: string) {
+/** Saves changes to `fillup`, unless it was changed elsewhere since it was loaded (409) */
+export function useUpdateFillup(vehicleId: string, fillup: Pick<Fillup, 'fillupId' | 'updatedAt'>) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: FillupUpdate) => api.updateFillup({ params: { vehicleId, fillupId }, body: data }),
-    onSuccess: () => refreshVehicleRecords(qc, vehicleId),
-  });
-}
-
-export function useEditFillup(vehicleId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ fillupId, data }: { fillupId: string; data: FillupUpdate }) =>
-      api.updateFillup({ params: { vehicleId, fillupId }, body: data }),
-    onSuccess: () => refreshVehicleRecords(qc, vehicleId),
+    mutationFn: (body: OperationBody<'updateFillup'>) =>
+      api.updateFillup({ params: { vehicleId, fillupId: fillup.fillupId }, body, ifMatch: fillup.updatedAt }),
+    // Also after a refusal: the record may be newer than the one shown
+    onSettled: () => refreshVehicleRecords(qc, vehicleId),
   });
 }
 

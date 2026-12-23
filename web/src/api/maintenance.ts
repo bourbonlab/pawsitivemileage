@@ -1,9 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import type { OperationBody } from '@pawsitivemileage/sdk';
+import type { MaintenanceRecord, OperationBody } from '@pawsitivemileage/sdk';
 import { api } from './client';
 import { refreshVehicleRecords } from './refresh';
-
-type MaintenanceUpdate = OperationBody<'updateMaintenance'>;
+import { useCreate } from './useCreate';
 
 export function useMaintenanceRecords(vehicleId: string | undefined) {
   return useQuery({
@@ -32,26 +31,20 @@ export function useMaintenanceSchemas(vehicleId: string | undefined) {
 
 export function useCreateMaintenance(vehicleId: string) {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (data: OperationBody<'createMaintenance'>) => api.createMaintenance({ params: { vehicleId }, body: data }),
+  return useCreate({
+    create: (body: OperationBody<'createMaintenance'>, idempotencyKey) => api.createMaintenance({ params: { vehicleId }, body, idempotencyKey }),
     onSuccess: () => refreshVehicleRecords(qc, vehicleId),
   });
 }
 
-export function useUpdateMaintenance(vehicleId: string, recordId: string) {
+/** Saves changes to `record`, unless it was changed elsewhere since it was loaded (409) */
+export function useUpdateMaintenance(vehicleId: string, record: Pick<MaintenanceRecord, 'recordId' | 'updatedAt'>) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: MaintenanceUpdate) => api.updateMaintenance({ params: { vehicleId, recordId }, body: data }),
-    onSuccess: () => refreshVehicleRecords(qc, vehicleId),
-  });
-}
-
-export function useEditMaintenance(vehicleId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ recordId, data }: { recordId: string; data: MaintenanceUpdate }) =>
-      api.updateMaintenance({ params: { vehicleId, recordId }, body: data }),
-    onSuccess: () => refreshVehicleRecords(qc, vehicleId),
+    mutationFn: (body: OperationBody<'updateMaintenance'>) =>
+      api.updateMaintenance({ params: { vehicleId, recordId: record.recordId }, body, ifMatch: record.updatedAt }),
+    // Also after a refusal: the record may be newer than the one shown
+    onSettled: () => refreshVehicleRecords(qc, vehicleId),
   });
 }
 
