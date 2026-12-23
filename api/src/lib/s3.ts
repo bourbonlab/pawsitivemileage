@@ -1,5 +1,7 @@
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { Failure } from './failure.js';
+import type { VehicleRef } from './records/store.js';
 
 let s3Client: S3Client | null = null;
 
@@ -136,4 +138,22 @@ export async function getPresignedDownloadUrl(
 export async function deleteObject(bucket: string, key: string): Promise<void> {
   const command = new DeleteObjectCommand({ Bucket: bucket, Key: key });
   await getS3Client().send(command);
+}
+
+/** Delete a receipt no record refers to any more. Failing leaves a harmless orphaned file. */
+export async function deleteReceipt(key: string, log: { info(m: string): void; error(m: string, err?: unknown): void }): Promise<void> {
+  const bucket = process.env.PHOTOS_BUCKET;
+  if (!bucket) return;
+  try {
+    await deleteObject(bucket, key);
+    log.info(`Deleted receipt photo ${key} from S3`);
+  } catch (err) {
+    log.error('Failed to delete receipt photo from S3', err);
+  }
+}
+
+/** Refuse a submitted receipt key that isn't the record's current one or an upload for this vehicle */
+export function requireOwnReceipt(key: string | null | undefined, existingKey: string | null | undefined, vehicle: VehicleRef): void {
+  const problem = photoKeyFieldError('receiptPhotoKey', key, existingKey ?? undefined, vehicle.ownerUserId, vehicle.vehicleId, 'receipt-photo');
+  if (problem) throw new Failure('VALIDATION_ERROR', problem);
 }

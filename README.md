@@ -198,6 +198,7 @@ pawsitivemileage/
 │   │   │   ├── vehicles.ts, fillups.ts, maintenance.ts, analytics.ts
 │   │   │   ├── upload.ts   # Presigned URL upload (photos + CSV import)
 │   │   │   ├── import.ts   # CSV import + metrics recalculation mutations
+│   │   │   ├── refresh.ts  # Reloads everything calculated from a vehicle's records after a change
 │   │   │   ├── sharing.ts  # Vehicle sharing CRUD + shared vehicles query
 │   │   │   └── admin.ts    # Admin API calls
 │   │   ├── auth/           # Amplify config, AuthProvider, ProtectedRoute, AdminRoute
@@ -230,8 +231,7 @@ pawsitivemileage/
 │   │   ├── handlers/       # One handler per route group (13): userProfile, vehicleCrud, fillupCrud,
 │   │   │                   # maintenanceCrud, analytics, exportData, importData, presignUrl,
 │   │   │                   # sharingCrud, adminUsers, adminSchemas, adminStats, meta
-│   │   ├── lib/            # Shared utilities (see Backend Architecture → Shared Libraries)
-│   │   └── types/          # Internal TypeScript types (API types come from the contract)
+│   │   └── lib/            # Shared utilities (see Backend Architecture → Shared Libraries)
 │   └── tests/unit/         # API unit + property-based tests
 │
 ├── infra/                  # AWS CDK infrastructure-as-code
@@ -625,7 +625,9 @@ Behavior the schemas don't spell out:
 - **Uploads:** S3 keys are `{ownerUserId}/{vehicleId}/{uploadType}/{ulid}-{filename}`, always under the **vehicle owner's** ID, including receipts uploaded by someone the vehicle is shared with, so a vehicle's files are removed with the owner's account. Keys written before the ULID was added (`…/{uploadType}/{filename}`) still work, because records store the full key. A *new* photo key on a create or update must sit under the owner's prefix for that vehicle and type, so a record can't point at, or later delete, another user's object; an unchanged key is always accepted. Presigned upload URLs sign `Content-Type` and `Content-Length` (from the required `fileSize`), so S3 rejects a PUT of any other type or size, which enforces the type allowlist and the 10 MB limit.
 - **Account deletion** (`DELETE /v1/user/profile`) removes shares in both directions, vehicles, fill-ups, maintenance, photos and receipts, exports, the profile, and last the Cognito user. It's safe to retry. Users reach it from **Account** in the web header or the Android app; the public page `/delete-account` (Google Play's deletion URL, linked in every footer) explains the steps and what's kept: database backups up to 35 days, logs 90 days.
 - **Sharing** is by email, without checking that the email has an account (so it can't be used to discover users). `maintenance` is a legacy permission that behaves like `fuel`.
-- **Fill-up metrics** are recalculated for the whole vehicle on every fill-up create, update and delete (see [Data Model](#key-data-types)).
+- **Fill-ups form a history** in date order; on one day, the lower odometer comes first. A new fill-up can go anywhere in it, for example one that was forgotten, but its odometer must lie between its neighbours' readings. The same goes for an edit that changes the date or odometer.
+- **Fill-up metrics** depend on the fill-ups before them, so every create, update and delete recalculates the history and saves the values that changed (see [Data Model](#key-data-types)).
+- **CSV import** saves row by row, not all or nothing: `imported` counts the rows that were stored, and `errors` says which weren't.
 
 ## Data Model
 
@@ -658,11 +660,12 @@ All tables use on-demand billing. The six data tables have Point-in-Time Recover
 - `pricePerGallon`: `currencySpent / gallonsAdded`
 - `milesSinceLastFillup`: `currentOdometer - previousOdometer`
 - `mpg`: `totalMiles / totalGallons` (null for partial fills; accumulates across partial fills until next full fill)
-- `costPerMile`: `currencySpent / milesSinceLastFillup`
+- `costPerMile`: `totalSpent / totalMiles` over the same fill-ups as `mpg` (null for partial fills)
 - `daysSinceLastFillup`: calendar days between fillups
 
 **Maintenance reminders** (calculated on-the-fly):
 - Only for maintenance types with at least one recorded service on the vehicle (linked to the type, not a custom name). A type that was never recorded shows no reminder.
+- The current odometer is the higher of the latest fill-up's and the latest service's reading
 - Mileage-based: triggers when within 500 miles of next service
 - Time-based: triggers when within 30 days of next service
 - Overdue detection: negative remaining values
@@ -787,7 +790,7 @@ Each API route group maps to a dedicated Lambda function (13 in all). All functi
 | userProfile | `userProfile.ts` | Profile CRUD; account deletion (data, shares both ways, files, then the Cognito user) | Users, Vehicles, Fillups, Maintenance, Sharing (RW) | Photos (RW), Exports (R/delete). Cognito: `ListUsers`, `AdminDeleteUser` on its own pool |
 | vehicleCrud | `vehicleCrud.ts` | Vehicle CRUD, archive/unarchive | Vehicles (RW), Users (R), Sharing (R), Idempotency (RW) | Photos (RW) |
 | fillupCrud | `fillupCrud.ts` | Fillup CRUD with derived metric calculation and recalculation | Fillups (RW), Vehicles (R), Users (R), Sharing (R), Idempotency (RW) | Photos (RW) |
-| maintenanceCrud | `maintenanceCrud.ts` | Maintenance CRUD, reminder calculation | Maintenance (RW), Vehicles (R), Schemas (R), Users (R), Sharing (R), Idempotency (RW) | Photos (RW) |
+| maintenanceCrud | `maintenanceCrud.ts` | Maintenance CRUD, reminder calculation | Maintenance (RW), Fillups (R), Vehicles (R), Schemas (R), Users (R), Sharing (R), Idempotency (RW) | Photos (RW) |
 | analytics | `analytics.ts` | Dashboard metrics, YoY comparison, summary cards | Fillups (R), Maintenance (R), Vehicles (R), Users (R), Sharing (R) | — |
 | exportData | `exportData.ts` | CSV export files and PDF report data | Fillups (R), Maintenance (R), Vehicles (R), Users (R), Sharing (R) | Exports (RW) |
 | importData | `importData.ts` | Fuelly CSV import (fuelups + maintenance), metrics recalculation | Fillups (RW), Maintenance (RW), Vehicles (R), Users (R), Sharing (R) | Photos (R) |
@@ -811,21 +814,22 @@ Each API route group maps to a dedicated Lambda function (13 in all). All functi
 
 ### Shared Libraries (`api/src/lib/`)
 
+- **`serve.ts`** — `serve(name, operations)` makes a Lambda handler from the contract's route table: it matches the request to an operation, checks sign-in (and `isAdmin` for admin routes), validates the query and body, and applies `Idempotency-Key`. Operations get typed input and throw a `Failure` (**`failure.ts`**) for an error response. Every handler uses it except the public `meta`
+- **`records/`** — `fillups` and `maintenanceRecords`: the only code that reads and writes those tables' records (except account deletion and admin counts). `store.ts` holds the sort keys, removal of copies left under a stale key, one-transaction changes that are redone if someone else changed a record meanwhile, and recalculation
 - **`dynamo.ts`** — Singleton `DynamoDBDocumentClient` (reused across warm invocations), `getTableName()` helper
 - **`auth.ts`** — `getUserId()` extracts the Cognito `sub` from the JWT authorizer event; `getIdentity()` adds email and name, from `/oauth2/userInfo` for access tokens
-- **`authSharing.ts`** — `getUserEmail()`, `getSharedPermission()`, `isOperationAllowed()`, `verifyAccess()` — shared vehicle authorization helpers used by all data handlers
+- **`authSharing.ts`** — `getUserEmail()`, `getSharedPermission()`, `isOperationAllowed()`, `verifyAccess()`, `requireRecordAccess()` — shared vehicle authorization helpers used by all data handlers
 - **`response.ts`** — `success(data, requestId)` and `error(code, message, requestId)` response builders. `success()` strips DynamoDB keys and adds absolute `photoUrl`/`receiptPhotoUrl` next to every photo key
 - **`idempotency.ts`** — `withIdempotency()`: `Idempotency-Key` handling for creates
-- **`concurrency.ts`** — `If-Match` checks against `updatedAt`, and the `ETag` header
+- **`concurrency.ts`** — `If-Match` parsing, and its check for vehicles
 - **`pagination.ts`** — `queryPage()`: `limit`/`cursor`/`order` lists with vehicle-bound cursors
-- **`fillupKeys.ts`** — fill-up sort keys (`{date}#{fillupId}`); dedupes copies left under a stale key
 - **`contract.ts`** — `validate(schema, body)`: validates request bodies against the API contract (`@pawsitivemileage/contracts`), with field-specific messages such as `gallonsAdded must be at least 0.01`
 - **`validation.ts`** — `parseBody()` (64 KB size limit, invalid JSON → null) and `sanitizeFilename()`
 - **`logger.ts`** — `createLogger(handler)` returns structured JSON logger with `info()`, `warn()`, `error()` methods
 - **`metrics.ts`** — `calculateDerivedMetrics()` for single fillup, `recalculateAllMetrics()` for full sequence recalculation with partial fill accumulation
 - **`reminders.ts`** — `calculateReminder()` with 500-mile and 30-day thresholds (only for types with a recorded service)
 - **`csv-parser.ts`** — `parseFuelupsCsv()` and `parseMaintenanceCsv()` for Fuelly CSV import with field mapping, validation, and skip logic. Text fields get the contract's length limits (notes 1000, maintenance type name 255); a row over them is skipped with the reason
-- **`s3.ts`** — `getPresignedUploadUrl()`, `getPresignedDownloadUrl()`, `uploadObject()`, `buildS3Key()`, `photoKeyFieldError()` and `isOwnCsvImportKey()` (submitted keys must sit under the vehicle owner's prefix)
+- **`s3.ts`** — `getPresignedUploadUrl()`, `getPresignedDownloadUrl()`, `uploadObject()`, `buildS3Key()`, `photoKeyFieldError()`, `requireOwnReceipt()` and `isOwnCsvImportKey()` (submitted keys must sit under the vehicle owner's prefix)
 
 ---
 
@@ -991,16 +995,16 @@ cd android && ./gradlew :app:testStagingDebugUnitTest :app:lintStagingDebug
 |------|-------|
 | `packages/contracts/tests/` | Request rules, response schemas, the route table against `api-stack.ts`, and that the committed `openapi.json` is current |
 | `packages/sdk/tests/` | The SDK against a mocked `fetch`: paths, envelopes, errors, idempotency keys, pagination |
-| `api/tests/unit/` | Metrics, reminders, validation against the contract, idempotency, concurrency, pagination, response shaping, S3 keys, sharing authorization, fill-up sort keys, account deletion, `/v1/meta` |
-| `web/tests/unit/`, `web/tests/components/` | API client, admin API paths, metric formatting, photo URLs, sharing permissions; AppVersion, PaginationControls, ReminderBanner, account deletion |
+| `api/tests/unit/` | Metrics, reminders, validation against the contract, idempotency, concurrency, pagination, response shaping, S3 keys, sharing authorization, account deletion, `/v1/meta`. `records.test.ts` and `serve.test.ts` run the handlers on an in-memory DynamoDB (`api/tests/helpers/fake-dynamo.ts`) |
+| `web/tests/unit/`, `web/tests/components/` | API client, admin API paths, the fill-up metrics preview, refreshing after a change, photo URLs, sharing permissions; AppVersion, PaginationControls, ReminderBanner, account deletion |
 | `cli/tests/` | Account-migration remapping, contract-check helpers, file relocation planning, release versions |
 | `pm/tests/` | PKCE sign-in, sessions, commands |
-| `infra/test/` | Stack synthesis, Cognito auth config, GitHub OIDC deploy roles |
+| `infra/test/` | Stack synthesis, Lambda table permissions, Cognito auth config, GitHub OIDC deploy roles |
 | `android/app/src/test/` | Android JVM unit tests |
 
 ### Coverage Configuration
 
-API coverage includes `src/**/*.ts` but excludes `src/handlers/**/*.ts` (handlers are tested via integration/e2e, not unit tests).
+API coverage includes all of `src/**/*.ts`, handlers too.
 
 ---
 

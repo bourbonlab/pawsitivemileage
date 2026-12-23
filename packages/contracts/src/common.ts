@@ -18,11 +18,20 @@ export const IsoDateTime = z.iso.datetime().describe('ISO 8601 UTC timestamp');
 /** Calendar month used in analytics buckets */
 export const YearMonth = z.string().regex(/^\d{4}-\d{2}$/).describe('YYYY-MM');
 
+/** A real calendar date, `YYYY-MM-DD`, from 1900 on: 2026-02-30 and a half-typed 0026-01-01 aren't */
+function isCalendarDate(value: string): boolean {
+  if (!/^(19|[2-9]\d)\d{2}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
+}
+
 /**
- * Date accepted in request bodies. The handlers only check that it's a string today; the format
- * is documented so clients send YYYY-MM-DD (enforced from #18).
+ * Date accepted in requests. A refinement rather than `z.iso.date()`, so that openapi.json keeps
+ * describing a plain string and generated clients don't change type.
  */
-export const DateInput = z.string().min(1).describe('YYYY-MM-DD');
+export const DateInput = z.string().min(1, { abort: true })
+  .refine(isCalendarDate, { params: { mustBe: 'a valid date (YYYY-MM-DD)' } })
+  .describe('YYYY-MM-DD');
 
 export const ErrorCode = z.enum([
   'VALIDATION_ERROR',

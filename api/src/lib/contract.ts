@@ -37,6 +37,8 @@ export function formatIssue(issue: Issue, input: unknown): string {
       return issue.origin === 'string' ? `${field} must be at most ${issue.maximum} characters` : `${field} must be at most ${issue.maximum}`;
     case 'invalid_value':
       return `${field} must be one of: ${issue.values.map(String).join(', ')}`;
+    case 'custom':
+      return issue.params?.mustBe ? `${field} must be ${issue.params.mustBe}` : `${field} is not valid`;
     default:
       return `${field} is not valid`;
   }

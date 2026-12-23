@@ -93,6 +93,14 @@ describe('FillupCreate / FillupUpdate', () => {
     bad(FillupCreate, { ...fillup, address: 'x'.repeat(1001) });
   });
 
+  it('takes only real calendar dates, YYYY-MM-DD from 1900 on', () => {
+    for (const date of ['2026-10-20', '2024-02-29', '1900-01-01']) ok(FillupCreate, { ...fillup, date });
+    for (const date of ['', '2026-02-30', '2025-02-29', '2026-13-01', '0026-10-20', '10/20/2026', '2026-1-5', '2026-10-20T00:00:00Z', 'yesterday']) {
+      bad(FillupCreate, { ...fillup, date });
+      bad(FillupUpdate, { date });
+    }
+  });
+
   it('update: everything optional; receiptPhotoKey null means remove', () => {
     ok(FillupUpdate, {});
     ok(FillupUpdate, { receiptPhotoKey: null });

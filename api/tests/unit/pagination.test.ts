@@ -4,24 +4,22 @@ import type { APIGatewayProxyEventV2 } from 'aws-lambda';
 const SUB = '11111111-aaaa-4bbb-8ccc-222222222222';
 const VID = '01KHKHBG12P5BK5724XW7X0D30';
 
+const item = (n: number) => ({ vehicleId: VID, fillupId: `F${n}`, date: `2026-01-0${n}`, fillupDateId: `k${n}`, odometerReading: n, updatedAt: 'x' });
 /** Three DynamoDB pages, as a large partition returns them (1 MB each) */
 const pages = [
-  { Items: [{ n: 1 }, { n: 2 }], LastEvaluatedKey: { vehicleId: VID, fillupDateId: 'k2' } },
-  { Items: [{ n: 3 }, { n: 4 }], LastEvaluatedKey: { vehicleId: VID, fillupDateId: 'k4' } },
-  { Items: [{ n: 5 }] },
+  { Items: [item(1), item(2)], LastEvaluatedKey: { vehicleId: VID, fillupDateId: 'k2' } },
+  { Items: [item(3), item(4)], LastEvaluatedKey: { vehicleId: VID, fillupDateId: 'k4' } },
+  { Items: [item(5)] },
 ];
 const queries: Array<Record<string, any>> = [];
-const mockSend = vi.fn(async (cmd: { input: Record<string, any> }) => {
+const mockSend = vi.fn(async (cmd: { constructor: { name: string }; input: Record<string, any> }) => {
+  if (cmd.constructor.name === 'GetCommand') return { Item: { userId: SUB, vehicleId: VID } }; // the caller owns the vehicle
   queries.push(cmd.input);
-  if (cmd.input.Limit) return { Items: [{ n: 1 }, { n: 2 }], LastEvaluatedKey: { vehicleId: VID, fillupDateId: 'k2' } };
+  if (cmd.input.Limit) return { Items: [item(1), item(2)], LastEvaluatedKey: { vehicleId: VID, fillupDateId: 'k2' } };
   const start = cmd.input.ExclusiveStartKey?.fillupDateId;
   return pages[start === 'k2' ? 1 : start === 'k4' ? 2 : 0];
 });
 vi.mock('../../src/lib/dynamo', () => ({ getDocClient: () => ({ send: mockSend }), getTableName: (n: string) => n }));
-vi.mock('../../src/lib/authSharing', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../src/lib/authSharing')>()),
-  verifyAccess: vi.fn(async () => ({ allowed: true, isOwner: true, ownerUserId: SUB, permission: null })),
-}));
 
 const { decodeCursor, encodeCursor, InvalidCursorError, queryPage } = await import('../../src/lib/pagination');
 const { handler: fillups } = await import('../../src/handlers/fillupCrud');
@@ -39,7 +37,7 @@ describe('queryPage', () => {
 
   it('without limit, follows every DynamoDB page (no silent truncation)', async () => {
     const page = await queryPage(q, partition, {});
-    expect(page.items).toEqual([{ n: 1 }, { n: 2 }, { n: 3 }, { n: 4 }, { n: 5 }]);
+    expect(page.items).toEqual([item(1), item(2), item(3), item(4), item(5)]);
     expect(page.nextCursor).toBeUndefined();
     expect(queries).toHaveLength(3);
   });

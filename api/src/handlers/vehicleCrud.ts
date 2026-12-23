@@ -1,85 +1,25 @@
-import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { ulid } from 'ulid';
-import { getDocClient, getTableName } from '../lib/dynamo.js';
-import { getUserId } from '../lib/auth.js';
+import type { Vehicle } from '@pawsitivemileage/contracts';
 import { getUserEmail, getSharedPermission } from '../lib/authSharing.js';
-import { success, error } from '../lib/response.js';
 import { CONFLICT_MESSAGE, checkIfMatch, ifMatchCondition, isConditionFailure } from '../lib/concurrency.js';
-import { withIdempotency } from '../lib/idempotency.js';
-import { parseBody } from '../lib/validation.js';
-import { validate } from '../lib/contract.js';
-import { VehicleArchive, VehicleCreate, VehicleUpdate } from '@pawsitivemileage/contracts';
-import { createLogger } from '../lib/logger.js';
+import { getDocClient, getTableName } from '../lib/dynamo.js';
+import { Failure } from '../lib/failure.js';
+import { success } from '../lib/response.js';
 import { photoKeyFieldError } from '../lib/s3.js';
-import type { Vehicle } from '../types/vehicle.js';
+import { serve, type ApiRequest } from '../lib/serve.js';
 
-const logger = createLogger('vehicleCrud');
-
-export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> => {
-  const requestId = event.requestContext?.requestId ?? ulid();
-  const userId = getUserId(event as unknown as Parameters<typeof getUserId>[0]);
-
-  if (!userId) {
-    return error('UNAUTHORIZED', 'Missing authentication', requestId);
-  }
-
-  const method = event.requestContext?.http?.method;
-  const path = event.rawPath ?? '';
-  const vehicleId = event.pathParameters?.vehicleId;
-  const isArchiveRoute = path.endsWith('/archive');
-
-  try {
-    // GET /v1/vehicles — list vehicles
-    if (method === 'GET' && !vehicleId) {
-      return await listVehicles(event, userId, requestId);
-    }
-
-    // POST /v1/vehicles — create vehicle
-    if (method === 'POST' && !vehicleId) {
-      return await withIdempotency(event, userId, requestId, () => createVehicle(event, userId, requestId));
-    }
-
-    // GET /v1/vehicles/{vehicleId} — get vehicle detail
-    if (method === 'GET' && vehicleId && !isArchiveRoute) {
-      return await getVehicle(userId, vehicleId, requestId);
-    }
-
-    // PUT /v1/vehicles/{vehicleId} — update vehicle
-    if (method === 'PUT' && vehicleId) {
-      return await updateVehicle(event, userId, vehicleId, requestId);
-    }
-
-    // PATCH /v1/vehicles/{vehicleId}/archive — archive/unarchive
-    if (method === 'PATCH' && vehicleId && isArchiveRoute) {
-      return await archiveVehicle(event, userId, vehicleId, requestId);
-    }
-
-    return error('VALIDATION_ERROR', 'Unsupported operation', requestId);
-  } catch (err) {
-    logger.error('Unhandled error in vehicleCrud', requestId, userId, err);
-    return error('INTERNAL_ERROR', 'An internal error occurred', requestId);
-  }
-};
-
+export const handler = serve('vehicleCrud', {
+  listVehicles, createVehicle, getVehicle, updateVehicle, archiveVehicle,
+});
 
 /**
  * GET /v1/vehicles
  * List vehicles for the authenticated user, filtered by status (active/archived).
  * Default: active vehicles only.
  */
-async function listVehicles(
-  event: APIGatewayProxyEventV2,
-  userId: string,
-  requestId: string,
-): Promise<APIGatewayProxyResultV2> {
-  const status = event.queryStringParameters?.status ?? 'active';
-
-  if (status !== 'active' && status !== 'archived' && status !== 'all') {
-    return error('VALIDATION_ERROR', 'status must be "active", "archived", or "all"', requestId);
-  }
-
-  logger.info(`Listing vehicles with status=${status}`, requestId, userId);
+async function listVehicles({ query, userId, requestId, log }: ApiRequest<'listVehicles'>) {
+  const status = query.status ?? 'active';
+  log.info(`Listing vehicles with status=${status}`);
 
   const tableName = getTableName('VEHICLES_TABLE');
   const docClient = getDocClient();
@@ -107,45 +47,19 @@ async function listVehicles(
  * POST /v1/vehicles
  * Create a new vehicle. Required: nickname, make, model, year.
  */
-async function createVehicle(
-  event: APIGatewayProxyEventV2,
-  userId: string,
-  requestId: string,
-): Promise<APIGatewayProxyResultV2> {
-  const body = parseBody(event.body);
-  if (!body) {
-    return error('VALIDATION_ERROR', 'Invalid or missing request body', requestId);
-  }
-
-  // Validate against the API contract (#18): required fields, types, year/tankSize ranges, lengths
-  const valid = validate(VehicleCreate, body);
-  if (!valid.ok) {
-    return error('VALIDATION_ERROR', valid.message, requestId);
-  }
-
+async function createVehicle({ body, newId: vehicleId, userId, requestId, log }: ApiRequest<'createVehicle'>) {
   // The vehicle doesn't exist yet, so accept any vehicle segment under the caller's own prefix
   const photoKeyError = photoKeyFieldError('photoKey', body.photoKey, undefined, userId, null, 'vehicle-photo');
   if (photoKeyError) {
-    return error('VALIDATION_ERROR', photoKeyError, requestId);
+    throw new Failure('VALIDATION_ERROR', photoKeyError);
   }
 
   const now = new Date().toISOString();
-  const vehicleId = ulid();
 
   const vehicle: Vehicle = {
+    ...body,
     userId,
     vehicleId,
-    nickname: body.nickname as string,
-    make: body.make as string,
-    model: body.model as string,
-    year: body.year as number,
-    trim: body.trim as string | undefined,
-    color: body.color as string | undefined,
-    vin: body.vin as string | undefined,
-    licensePlate: body.licensePlate as string | undefined,
-    tankSize: body.tankSize as number | undefined,
-    fuelType: body.fuelType as string | undefined,
-    photoKey: body.photoKey as string | undefined,
     isArchived: false,
     createdAt: now,
     updatedAt: now,
@@ -154,18 +68,26 @@ async function createVehicle(
   const tableName = getTableName('VEHICLES_TABLE');
   const docClient = getDocClient();
 
-  await docClient.send(
-    new PutCommand({
-      TableName: tableName,
-      Item: {
-        ...vehicle,
-        GSI1PK: 'VEHICLES',
-        GSI1SK: now,
-      },
-    }),
-  );
+  try {
+    await docClient.send(
+      new PutCommand({
+        TableName: tableName,
+        Item: {
+          ...vehicle,
+          GSI1PK: 'VEHICLES',
+          GSI1SK: now,
+        },
+        ConditionExpression: 'attribute_not_exists(vehicleId)',
+      }),
+    );
+  } catch (err) {
+    if (!isConditionFailure(err)) throw err;
+    // A retry of a request that did create it: answer with the vehicle as it is now
+    const { Item } = await docClient.send(new GetCommand({ TableName: tableName, Key: { userId, vehicleId } }));
+    return success(Item as Vehicle, requestId, 201);
+  }
 
-  logger.info(`Created vehicle ${vehicleId}`, requestId, userId);
+  log.info(`Created vehicle ${vehicleId}`);
   return success(vehicle, requestId, 201);
 }
 
@@ -175,11 +97,7 @@ async function createVehicle(
  * Get a single vehicle by userId + vehicleId composite key.
  * Falls back to shared access if the caller doesn't own the vehicle.
  */
-async function getVehicle(
-  userId: string,
-  vehicleId: string,
-  requestId: string,
-): Promise<APIGatewayProxyResultV2> {
+async function getVehicle({ params: { vehicleId }, userId, requestId, log }: ApiRequest<'getVehicle'>) {
   const tableName = getTableName('VEHICLES_TABLE');
   const docClient = getDocClient();
 
@@ -192,7 +110,7 @@ async function getVehicle(
   );
 
   if (result.Item) {
-    logger.info(`Retrieved vehicle ${vehicleId}`, requestId, userId);
+    log.info(`Retrieved vehicle ${vehicleId}`);
     return success(result.Item as Vehicle, requestId);
   }
 
@@ -226,37 +144,21 @@ async function getVehicle(
         );
 
         if (ownerResult.Item) {
-          logger.info(`Retrieved shared vehicle ${vehicleId}`, requestId, userId);
+          log.info(`Retrieved shared vehicle ${vehicleId}`);
           return success(ownerResult.Item as Vehicle, requestId);
         }
       }
     }
   }
 
-  return error('NOT_FOUND', 'Vehicle not found', requestId);
+  throw new Failure('NOT_FOUND', 'Vehicle not found');
 }
 
 /**
  * PUT /v1/vehicles/{vehicleId}
  * Update vehicle fields. Preserves userId, vehicleId, createdAt, and isArchived.
  */
-async function updateVehicle(
-  event: APIGatewayProxyEventV2,
-  userId: string,
-  vehicleId: string,
-  requestId: string,
-): Promise<APIGatewayProxyResultV2> {
-  const body = parseBody(event.body);
-  if (!body) {
-    return error('VALIDATION_ERROR', 'Invalid or missing request body', requestId);
-  }
-
-  // Validate against the API contract (#18) before touching the database
-  const valid = validate(VehicleUpdate, body);
-  if (!valid.ok) {
-    return error('VALIDATION_ERROR', valid.message, requestId);
-  }
-
+async function updateVehicle({ event, params: { vehicleId }, body, userId, requestId, log }: ApiRequest<'updateVehicle'>) {
   // Verify vehicle exists and belongs to user
   const tableName = getTableName('VEHICLES_TABLE');
   const docClient = getDocClient();
@@ -269,19 +171,19 @@ async function updateVehicle(
   );
 
   if (!existing.Item) {
-    return error('NOT_FOUND', 'Vehicle not found', requestId);
+    throw new Failure('NOT_FOUND', 'Vehicle not found');
   }
 
   const photoKeyError = photoKeyFieldError('photoKey', body.photoKey, existing.Item.photoKey as string | undefined, userId, vehicleId, 'vehicle-photo');
   if (photoKeyError) {
-    return error('VALIDATION_ERROR', photoKeyError, requestId);
+    throw new Failure('VALIDATION_ERROR', photoKeyError);
   }
 
   // Build update expression from allowed fields
   const allowedFields = [
     'nickname', 'make', 'model', 'year', 'trim', 'color',
     'vin', 'licensePlate', 'tankSize', 'fuelType', 'photoKey',
-  ];
+  ] as const;
 
   const updates: string[] = [];
   const expressionNames: Record<string, string> = {};
@@ -296,7 +198,7 @@ async function updateVehicle(
   }
 
   if (updates.length === 0) {
-    return error('VALIDATION_ERROR', 'No valid fields to update', requestId);
+    throw new Failure('VALIDATION_ERROR', 'No valid fields to update');
   }
 
   const now = new Date().toISOString();
@@ -323,11 +225,11 @@ async function updateVehicle(
       }),
     );
   } catch (err) {
-    if (isConditionFailure(err)) return error('CONFLICT', CONFLICT_MESSAGE, requestId);
+    if (isConditionFailure(err)) throw new Failure('CONFLICT', CONFLICT_MESSAGE);
     throw err;
   }
 
-  logger.info(`Updated vehicle ${vehicleId}`, requestId, userId);
+  log.info(`Updated vehicle ${vehicleId}`);
   return success(result.Attributes as Vehicle, requestId);
 }
 
@@ -336,19 +238,7 @@ async function updateVehicle(
  * Archive or unarchive a vehicle. Body: { "isArchived": true/false }
  * Does not delete associated fillup or maintenance data.
  */
-async function archiveVehicle(
-  event: APIGatewayProxyEventV2,
-  userId: string,
-  vehicleId: string,
-  requestId: string,
-): Promise<APIGatewayProxyResultV2> {
-  const body = parseBody(event.body);
-  // Validate against the API contract (#18): isArchived (boolean)
-  const valid = validate(VehicleArchive, body ?? {});
-  if (!valid.ok) {
-    return error('VALIDATION_ERROR', valid.message, requestId);
-  }
-
+async function archiveVehicle({ event, params: { vehicleId }, body, userId, requestId, log }: ApiRequest<'archiveVehicle'>) {
   const tableName = getTableName('VEHICLES_TABLE');
   const docClient = getDocClient();
 
@@ -361,7 +251,7 @@ async function archiveVehicle(
   );
 
   if (!existing.Item) {
-    return error('NOT_FOUND', 'Vehicle not found', requestId);
+    throw new Failure('NOT_FOUND', 'Vehicle not found');
   }
 
   // If-Match (#25): refuse to overwrite a newer version, atomically
@@ -385,7 +275,7 @@ async function archiveVehicle(
           ...condition.names,
         },
         ExpressionAttributeValues: {
-          ':isArchived': valid.data.isArchived,
+          ':isArchived': body.isArchived,
           ':updatedAt': now,
           ...condition.values,
         },
@@ -393,11 +283,11 @@ async function archiveVehicle(
       }),
     );
   } catch (err) {
-    if (isConditionFailure(err)) return error('CONFLICT', CONFLICT_MESSAGE, requestId);
+    if (isConditionFailure(err)) throw new Failure('CONFLICT', CONFLICT_MESSAGE);
     throw err;
   }
 
-  const action = valid.data.isArchived ? 'Archived' : 'Unarchived';
-  logger.info(`${action} vehicle ${vehicleId}`, requestId, userId);
+  const action = body.isArchived ? 'Archived' : 'Unarchived';
+  log.info(`${action} vehicle ${vehicleId}`);
   return success(result.Attributes as Vehicle, requestId);
 }

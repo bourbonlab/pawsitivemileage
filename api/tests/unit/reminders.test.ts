@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { calculateReminder } from '../../src/lib/reminders';
-import type { ReminderInput } from '../../src/types/maintenance';
+import type { ReminderInput } from '../../src/lib/reminders';
 
 describe('calculateReminder', () => {
   const baseInput: ReminderInput = {

@@ -1,15 +1,13 @@
-import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand, BatchWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { S3Client, ListObjectsV2Command, DeleteObjectsCommand } from '@aws-sdk/client-s3';
 import { AdminDeleteUserCommand, CognitoIdentityProviderClient, ListUsersCommand } from '@aws-sdk/client-cognito-identity-provider';
 import { getDocClient, getTableName } from '../lib/dynamo.js';
-import { getIdentity, getUserId } from '../lib/auth.js';
-import { success, error } from '../lib/response.js';
-import { parseBody } from '../lib/validation.js';
-import { validate } from '../lib/contract.js';
-import { ProfileUpdate } from '@pawsitivemileage/contracts';
+import { getIdentity } from '../lib/auth.js';
+import { Failure } from '../lib/failure.js';
+import { success } from '../lib/response.js';
 import { createLogger } from '../lib/logger.js';
-import type { User } from '../types/user.js';
+import { serve, type ApiRequest } from '../lib/serve.js';
+import type { User } from '@pawsitivemileage/contracts';
 
 const logger = createLogger('userProfile');
 
@@ -21,44 +19,13 @@ function getS3Client(): S3Client {
   return s3Client;
 }
 
-export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> => {
-  const requestId = event.requestContext?.requestId ?? 'unknown';
-  const userId = getUserId(event as unknown as Parameters<typeof getUserId>[0]);
-
-  if (!userId) {
-    return error('UNAUTHORIZED', 'Missing authentication', requestId);
-  }
-
-  const method = event.requestContext?.http?.method;
-
-  try {
-    if (method === 'GET') {
-      return await getProfile(event, userId, requestId);
-    }
-    if (method === 'PUT') {
-      return await updateProfile(event, userId, requestId);
-    }
-    if (method === 'DELETE') {
-      return await deleteAccount(event, userId, requestId);
-    }
-
-    return error('VALIDATION_ERROR', 'Unsupported operation', requestId);
-  } catch (err) {
-    logger.error('Unhandled error in userProfile', requestId, userId, err);
-    return error('INTERNAL_ERROR', 'An internal error occurred', requestId);
-  }
-};
-
+export const handler = serve('userProfile', { getProfile, updateProfile, deleteAccount });
 
 /**
  * GET /v1/user/profile
  * Fetch the user profile. If not found, auto-create from JWT claims (Req 1.3, Property 26).
  */
-async function getProfile(
-  event: APIGatewayProxyEventV2,
-  userId: string,
-  requestId: string,
-): Promise<APIGatewayProxyResultV2> {
+async function getProfile({ event, userId, requestId, log }: ApiRequest<'getProfile'>) {
   const docClient = getDocClient();
   const tableName = getTableName('USERS_TABLE');
 
@@ -67,19 +34,19 @@ async function getProfile(
   );
 
   if (result.Item) {
-    logger.info('Retrieved user profile', requestId, userId);
+    log.info('Retrieved user profile');
     return success(result.Item as User, requestId);
   }
 
   // Auto-create profile from the token: ID-token claims, or /oauth2/userInfo for access tokens (#22)
   const identity = await getIdentity(event as unknown as Parameters<typeof getIdentity>[0]);
   if (!identity) {
-    return error('INTERNAL_ERROR', 'Could not read your email from the sign-in service; try again', requestId);
+    throw new Failure('INTERNAL_ERROR', 'Could not read your email from the sign-in service; try again');
   }
   // Shares are granted by email: never create a profile for an email the user hasn't verified
   if (identity.emailVerified === false) {
-    logger.warn('Refused to create a profile for an unverified email', requestId, userId);
-    return error('FORBIDDEN', 'Your email address is not verified. Sign out and sign in again with Google.', requestId);
+    log.warn('Refused to create a profile for an unverified email');
+    throw new Failure('FORBIDDEN', 'Your email address is not verified. Sign out and sign in again with Google.');
   }
   const { email, name: displayName } = identity;
 
@@ -100,7 +67,7 @@ async function getProfile(
     }),
   );
 
-  logger.info('Auto-created user profile from JWT claims', requestId, userId);
+  log.info('Auto-created user profile from JWT claims');
   return success(user, requestId, 201);
 }
 
@@ -108,22 +75,7 @@ async function getProfile(
  * PUT /v1/user/profile
  * Update user profile. Only displayName is user-editable.
  */
-async function updateProfile(
-  event: APIGatewayProxyEventV2,
-  userId: string,
-  requestId: string,
-): Promise<APIGatewayProxyResultV2> {
-  const body = parseBody(event.body);
-  if (!body) {
-    return error('VALIDATION_ERROR', 'Invalid or missing request body', requestId);
-  }
-
-  // Validate against the API contract (#18): non-blank displayName, at most 255 characters
-  const valid = validate(ProfileUpdate, body);
-  if (!valid.ok) {
-    return error('VALIDATION_ERROR', valid.message, requestId);
-  }
-
+async function updateProfile({ body, userId, requestId, log }: ApiRequest<'updateProfile'>) {
   const docClient = getDocClient();
   const tableName = getTableName('USERS_TABLE');
 
@@ -132,13 +84,13 @@ async function updateProfile(
   );
 
   if (!existing.Item) {
-    return error('NOT_FOUND', 'User profile not found', requestId);
+    throw new Failure('NOT_FOUND', 'User profile not found');
   }
 
   const now = new Date().toISOString();
   const updated: User = {
     ...(existing.Item as User),
-    displayName: body.displayName as string,
+    displayName: body.displayName,
     updatedAt: now,
   };
 
@@ -149,7 +101,7 @@ async function updateProfile(
     }),
   );
 
-  logger.info('Updated user profile', requestId, userId);
+  log.info('Updated user profile');
   return success(updated, requestId);
 }
 
@@ -165,11 +117,7 @@ async function updateProfile(
  *
  * Safe to retry: every step deletes what's there, and a missing profile doesn't stop the rest.
  */
-async function deleteAccount(
-  event: APIGatewayProxyEventV2,
-  userId: string,
-  requestId: string,
-): Promise<APIGatewayProxyResultV2> {
+async function deleteAccount({ event, userId, requestId, log }: ApiRequest<'deleteAccount'>) {
   const docClient = getDocClient();
   const usersTable = getTableName('USERS_TABLE');
   const vehiclesTable = getTableName('VEHICLES_TABLE');
@@ -181,7 +129,7 @@ async function deleteAccount(
   const claims = (event.requestContext as unknown as { authorizer?: { jwt?: { claims?: Record<string, string> } } })?.authorizer?.jwt?.claims;
   const email = ((existing.Item?.email as string | undefined) || claims?.email || '').toLowerCase();
 
-  logger.info('Starting cascading account deletion', requestId, userId);
+  log.info('Starting cascading account deletion');
 
   // Shares of this user's vehicles (keyed by owner), and shares to this user's email (GSI1)
   await deleteTableItemsByPartitionKey(sharingTable, 'ownerUserId', userId, 'vehicleEmailKey');
@@ -219,7 +167,7 @@ async function deleteAccount(
   // Last: the sign-in account. If this fails the data is already gone; a retry finishes it.
   await deleteCognitoUser(userId, requestId);
 
-  logger.info('Completed cascading account deletion', requestId, userId);
+  log.info('Completed cascading account deletion');
   return success({ message: 'Account and all associated data deleted' }, requestId);
 }
 

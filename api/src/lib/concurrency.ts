@@ -4,9 +4,8 @@
  * changed since, the update is refused with 409 instead of silently overwriting someone else's
  * edit. Without the header, updates behave as before (last write wins).
  *
- * Vehicles and same-date maintenance updates use a DynamoDB condition, so the check is atomic.
- * Fill-up updates rewrite the vehicle's fill-ups in a batch (to recalculate metrics), and batch
- * writes can't be conditional, so there the check happens right after the read.
+ * The check is atomic: vehicles use the DynamoDB condition below, and fill-ups and maintenance
+ * records are always written on condition that they haven't changed (records/store.ts).
  */
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { error } from './response.js';

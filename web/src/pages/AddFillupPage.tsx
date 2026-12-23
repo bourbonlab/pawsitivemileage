@@ -14,7 +14,7 @@ import { LocationPicker } from '@/components/LocationPicker';
 import { useCreateFillup } from '@/api/fillups';
 import { useFillups } from '@/api/fillups';
 import { useSharedVehicles } from '@/api/sharing';
-import { previewMetrics } from '@/lib/metrics';
+import { fillupsBefore, previewMetrics } from '@/lib/metrics';
 import { canEditRecords } from '@/lib/sharing';
 
 function todayISO(): string {
@@ -50,51 +50,19 @@ export default function AddFillupPage() {
   const [stationName, setStationName] = useState<string | undefined>();
   const [address, setAddress] = useState<string | undefined>();
 
-  // Derive previous fillup (most recent by date/odometer)
-  const previousFillup = useMemo(() => {
-    if (!fillupsQuery.data || fillupsQuery.data.length === 0) return null;
-    const sorted = [...fillupsQuery.data].sort(
-      (a, b) => b.odometerReading - a.odometerReading,
-    );
-    return sorted[0];
-  }, [fillupsQuery.data]);
-
-  const isFirstFillup = !previousFillup;
+  const history = useMemo(() => fillupsQuery.data ?? [], [fillupsQuery.data]);
 
   // Live metrics preview
   const metrics = useMemo(() => {
     const spent = parseFloat(currencySpent);
     const gallons = parseFloat(gallonsAdded);
     const odometer = parseFloat(odometerReading);
+    if (isNaN(spent) || isNaN(gallons) || isNaN(odometer)) return null;
 
-    if (isNaN(spent) || isNaN(gallons) || isNaN(odometer)) {
-      return null;
-    }
+    return previewMetrics({ date, currencySpent: spent, gallonsAdded: gallons, odometerReading: odometer, isPartialFill }, history);
+  }, [currencySpent, gallonsAdded, odometerReading, date, isPartialFill, history]);
 
-    if (isPartialFill) {
-      // Partial fills only show price per gallon
-      if (gallons > 0 && spent > 0) {
-        return {
-          pricePerGallon: spent / gallons,
-          milesSinceLastFillup: previousFillup
-            ? odometer - previousFillup.odometerReading
-            : null,
-          mpg: null,
-          costPerMile: null,
-        };
-      }
-      return null;
-    }
-
-    return previewMetrics({
-      currencySpent: spent,
-      gallonsAdded: gallons,
-      odometerReading: odometer,
-      previousOdometer: previousFillup?.odometerReading,
-      previousDate: previousFillup?.date,
-      currentDate: date,
-    });
-  }, [currencySpent, gallonsAdded, odometerReading, date, isPartialFill, previousFillup]);
+  const isFirstFillup = fillupsBefore({ date, odometerReading: parseFloat(odometerReading) }, history).length === 0;
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

@@ -1,92 +1,19 @@
-import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { GetCommand, PutCommand, ScanCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { ulid } from 'ulid';
+import type { MaintenanceSchema } from '@pawsitivemileage/contracts';
 import { getDocClient, getTableName } from '../lib/dynamo.js';
-import { getUserId } from '../lib/auth.js';
-import { success, error } from '../lib/response.js';
-import { parseBody } from '../lib/validation.js';
-import { validate } from '../lib/contract.js';
-import { AdminSchemaActive, AdminSchemaCreate, AdminSchemaUpdate } from '@pawsitivemileage/contracts';
-import { createLogger } from '../lib/logger.js';
-import type { MaintenanceSchema } from '../types/schema.js';
+import { Failure } from '../lib/failure.js';
+import { success } from '../lib/response.js';
+import { serve, type ApiRequest } from '../lib/serve.js';
 
-const logger = createLogger('adminSchemas');
-
-export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> => {
-  const requestId = event.requestContext?.requestId ?? ulid();
-  const userId = getUserId(event as unknown as Parameters<typeof getUserId>[0]);
-
-  if (!userId) {
-    return error('UNAUTHORIZED', 'Missing authentication', requestId);
-  }
-
-  try {
-    // Verify admin flag for all requests
-    const isAdmin = await checkIsAdmin(userId);
-    if (!isAdmin) {
-      logger.warn('Non-admin user attempted admin schemas access', requestId, userId);
-      return error('FORBIDDEN', 'Admin access required', requestId);
-    }
-
-    const method = event.requestContext?.http?.method;
-    const schemaId = event.pathParameters?.schemaId;
-    const path = event.rawPath ?? '';
-    const isActiveRoute = path.endsWith('/active');
-
-    // GET /v1/admin/schemas — list schemas
-    if (method === 'GET' && !schemaId) {
-      return await listSchemas(requestId, userId);
-    }
-
-    // POST /v1/admin/schemas — create schema
-    if (method === 'POST' && !schemaId) {
-      return await createSchema(event, requestId, userId);
-    }
-
-    // PUT /v1/admin/schemas/{schemaId} — update schema
-    if (method === 'PUT' && schemaId && !isActiveRoute) {
-      return await updateSchema(event, schemaId, requestId, userId);
-    }
-
-    // PATCH /v1/admin/schemas/{schemaId}/active — activate/deactivate
-    if (method === 'PATCH' && schemaId && isActiveRoute) {
-      return await toggleActive(event, schemaId, requestId, userId);
-    }
-
-    return error('VALIDATION_ERROR', 'Unsupported operation', requestId);
-  } catch (err) {
-    logger.error('Unhandled error in adminSchemas', requestId, userId, err);
-    return error('INTERNAL_ERROR', 'An internal error occurred', requestId);
-  }
-};
-
-
-/**
- * Check if the user has the isAdmin flag set in the Users table.
- */
-async function checkIsAdmin(userId: string): Promise<boolean> {
-  const tableName = getTableName('USERS_TABLE');
-  const docClient = getDocClient();
-
-  const result = await docClient.send(
-    new GetCommand({
-      TableName: tableName,
-      Key: { userId },
-      ProjectionExpression: 'isAdmin',
-    }),
-  );
-
-  return result.Item?.isAdmin === true;
-}
+export const handler = serve('adminSchemas', {
+  adminListSchemas, adminCreateSchema, adminUpdateSchema, adminSetSchemaActive,
+});
 
 /**
  * GET /v1/admin/schemas
  * List all maintenance schemas. Admins see all; scan is fine for a small table.
  */
-async function listSchemas(
-  requestId: string,
-  userId: string,
-): Promise<APIGatewayProxyResultV2> {
+async function adminListSchemas({ requestId, log }: ApiRequest<'adminListSchemas'>) {
   const tableName = getTableName('SCHEMAS_TABLE');
   const docClient = getDocClient();
 
@@ -96,7 +23,7 @@ async function listSchemas(
 
   const schemas = (result.Items ?? []) as MaintenanceSchema[];
 
-  logger.info(`Listed ${schemas.length} schemas`, requestId, userId);
+  log.info(`Listed ${schemas.length} schemas`);
   return success(schemas, requestId);
 }
 
@@ -104,32 +31,16 @@ async function listSchemas(
  * POST /v1/admin/schemas
  * Create a new maintenance schema. Required: name, description, category.
  */
-async function createSchema(
-  event: APIGatewayProxyEventV2,
-  requestId: string,
-  userId: string,
-): Promise<APIGatewayProxyResultV2> {
-  const body = parseBody(event.body);
-  if (!body) {
-    return error('VALIDATION_ERROR', 'Invalid or missing request body', requestId);
-  }
-
-  // Validate against the API contract (#18): name/description/category, lengths, positive intervals
-  const valid = validate(AdminSchemaCreate, body);
-  if (!valid.ok) {
-    return error('VALIDATION_ERROR', valid.message, requestId);
-  }
-
+async function adminCreateSchema({ body, newId: schemaId, requestId, log }: ApiRequest<'adminCreateSchema'>) {
   const now = new Date().toISOString();
-  const schemaId = ulid();
 
   const schema: MaintenanceSchema = {
     schemaId,
-    name: body.name as string,
-    description: body.description as string,
-    defaultMileageInterval: (body.defaultMileageInterval as number) ?? null,
-    defaultTimeIntervalDays: (body.defaultTimeIntervalDays as number) ?? null,
-    category: body.category as string,
+    name: body.name,
+    description: body.description,
+    defaultMileageInterval: body.defaultMileageInterval ?? null,
+    defaultTimeIntervalDays: body.defaultTimeIntervalDays ?? null,
+    category: body.category,
     isActive: true,
     createdAt: now,
     updatedAt: now,
@@ -145,7 +56,7 @@ async function createSchema(
     }),
   );
 
-  logger.info(`Created schema ${schemaId}: ${schema.name}`, requestId, userId);
+  log.info(`Created schema ${schemaId}: ${schema.name}`);
   return success(schema, requestId, 201);
 }
 
@@ -153,23 +64,7 @@ async function createSchema(
  * PUT /v1/admin/schemas/{schemaId}
  * Update schema fields: name, description, defaultMileageInterval, defaultTimeIntervalDays, category.
  */
-async function updateSchema(
-  event: APIGatewayProxyEventV2,
-  schemaId: string,
-  requestId: string,
-  userId: string,
-): Promise<APIGatewayProxyResultV2> {
-  const body = parseBody(event.body);
-  if (!body) {
-    return error('VALIDATION_ERROR', 'Invalid or missing request body', requestId);
-  }
-
-  // Validate against the API contract (#18): types, lengths, positive intervals
-  const valid = validate(AdminSchemaUpdate, body);
-  if (!valid.ok) {
-    return error('VALIDATION_ERROR', valid.message, requestId);
-  }
-
+async function adminUpdateSchema({ params: { schemaId }, body, requestId, log }: ApiRequest<'adminUpdateSchema'>) {
   const tableName = getTableName('SCHEMAS_TABLE');
   const docClient = getDocClient();
 
@@ -182,11 +77,11 @@ async function updateSchema(
   );
 
   if (!existing.Item) {
-    return error('NOT_FOUND', 'Schema not found', requestId);
+    throw new Failure('NOT_FOUND', 'Schema not found');
   }
 
   // Build update expression from allowed fields
-  const allowedFields = ['name', 'description', 'defaultMileageInterval', 'defaultTimeIntervalDays', 'category'];
+  const allowedFields = ['name', 'description', 'defaultMileageInterval', 'defaultTimeIntervalDays', 'category'] as const;
 
   const updates: string[] = [];
   const expressionNames: Record<string, string> = {};
@@ -201,7 +96,7 @@ async function updateSchema(
   }
 
   if (updates.length === 0) {
-    return error('VALIDATION_ERROR', 'No valid fields to update', requestId);
+    throw new Failure('VALIDATION_ERROR', 'No valid fields to update');
   }
 
   const now = new Date().toISOString();
@@ -220,7 +115,7 @@ async function updateSchema(
     }),
   );
 
-  logger.info(`Updated schema ${schemaId}`, requestId, userId);
+  log.info(`Updated schema ${schemaId}`);
   return success(result.Attributes as MaintenanceSchema, requestId);
 }
 
@@ -228,19 +123,7 @@ async function updateSchema(
  * PATCH /v1/admin/schemas/{schemaId}/active
  * Activate or deactivate a schema. Body: { "isActive": true/false }
  */
-async function toggleActive(
-  event: APIGatewayProxyEventV2,
-  schemaId: string,
-  requestId: string,
-  userId: string,
-): Promise<APIGatewayProxyResultV2> {
-  const body = parseBody(event.body);
-  // Validate against the API contract (#18): isActive (boolean)
-  const valid = validate(AdminSchemaActive, body ?? {});
-  if (!valid.ok) {
-    return error('VALIDATION_ERROR', valid.message, requestId);
-  }
-
+async function adminSetSchemaActive({ params: { schemaId }, body, requestId, log }: ApiRequest<'adminSetSchemaActive'>) {
   const tableName = getTableName('SCHEMAS_TABLE');
   const docClient = getDocClient();
 
@@ -253,7 +136,7 @@ async function toggleActive(
   );
 
   if (!existing.Item) {
-    return error('NOT_FOUND', 'Schema not found', requestId);
+    throw new Failure('NOT_FOUND', 'Schema not found');
   }
 
   const now = new Date().toISOString();
@@ -268,14 +151,14 @@ async function toggleActive(
         '#updatedAt': 'updatedAt',
       },
       ExpressionAttributeValues: {
-        ':isActive': valid.data.isActive,
+        ':isActive': body.isActive,
         ':updatedAt': now,
       },
       ReturnValues: 'ALL_NEW',
     }),
   );
 
-  const action = valid.data.isActive ? 'Activated' : 'Deactivated';
-  logger.info(`${action} schema ${schemaId}`, requestId, userId);
+  const action = body.isActive ? 'Activated' : 'Deactivated';
+  log.info(`${action} schema ${schemaId}`);
   return success(result.Attributes as MaintenanceSchema, requestId);
 }

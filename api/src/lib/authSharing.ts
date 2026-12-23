@@ -1,6 +1,8 @@
 import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { getDocClient, getTableName } from './dynamo.js';
-import type { SharePermission } from '../types/sharing.js';
+import type { SharePermission } from '@pawsitivemileage/contracts';
+import { Failure } from './failure.js';
+import type { VehicleRef } from './records/store.js';
 
 export interface SharedPermission {
   shareId: string;
@@ -163,4 +165,13 @@ export async function verifyAccess(
     ownerUserId: allowed ? sharedPermission.ownerUserId : null,
     permission: sharedPermission.permission,
   };
+}
+
+/** The vehicle whose records the caller may read or write, or a 403 */
+export async function requireRecordAccess(userId: string, vehicleId: string, operation: 'read' | 'write-fuel' | 'write-maintenance'): Promise<VehicleRef> {
+  const access = await verifyAccess(userId, vehicleId, operation);
+  if (!access.allowed || !access.ownerUserId) {
+    throw new Failure('FORBIDDEN', 'You do not have permission to perform this action');
+  }
+  return { vehicleId, ownerUserId: access.ownerUserId };
 }

@@ -127,8 +127,9 @@ export class ApiStack extends cdk.Stack {
     storageStack.photosBucket.grantReadWrite(this.lambdaFunctions['fillupCrud'].function);
     databaseStack.usersTable.grantReadData(this.lambdaFunctions['fillupCrud'].function);
 
-    // maintenanceCrud needs Maintenance, Vehicles, Schemas, Users (shared access email lookup)
+    // maintenanceCrud needs Maintenance, Fillups (current odometer for reminders), Vehicles, Schemas, Users (shared access email lookup)
     databaseStack.maintenanceTable.grantReadWriteData(this.lambdaFunctions['maintenanceCrud'].function);
+    databaseStack.fillupsTable.grantReadData(this.lambdaFunctions['maintenanceCrud'].function);
     databaseStack.vehiclesTable.grantReadData(this.lambdaFunctions['maintenanceCrud'].function);
     databaseStack.schemasTable.grantReadData(this.lambdaFunctions['maintenanceCrud'].function);
     storageStack.photosBucket.grantReadWrite(this.lambdaFunctions['maintenanceCrud'].function);

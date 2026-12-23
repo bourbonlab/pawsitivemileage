@@ -1,4 +1,14 @@
-import type { ReminderInput, Reminder } from '../types/maintenance.js';
+import type { Reminder } from '@pawsitivemileage/contracts';
+
+export interface ReminderInput {
+  schemaName: string;
+  mileageInterval: number | null;
+  timeIntervalDays: number | null;
+  lastServiceOdometer: number;
+  lastServiceDate: string;
+  currentOdometer: number;
+  currentDate: string;
+}
 
 /** Threshold: show mileage reminder when within 500 miles */
 const MILEAGE_THRESHOLD = 500;

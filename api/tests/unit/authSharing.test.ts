@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { isOperationAllowed, uploadAllowed, type AccessResult } from '../../src/lib/authSharing';
-import type { SharePermission } from '../../src/types/sharing';
+import type { SharePermission } from '@pawsitivemileage/contracts';
 
 // Test the pure function — no DynamoDB mocking needed
 
