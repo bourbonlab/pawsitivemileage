@@ -3,7 +3,6 @@ import org.openapitools.generator.gradle.plugin.tasks.GenerateTask
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
@@ -75,7 +74,9 @@ val generateApiClient = tasks.register<GenerateTask>("generateApiClient") {
 
 android {
     namespace = "app.pawsitivemileage"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "app.pawsitivemileage"
@@ -138,14 +139,13 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
-    sourceSets["main"].java.srcDir(generatedClientDir.map { it.dir("src/main/kotlin") })
 
     testOptions.unitTests.isReturnDefaultValues = true
 }
@@ -158,7 +158,9 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
-tasks.named("preBuild") { dependsOn(generateApiClient) }
+androidComponents {
+    onVariants { variant -> variant.sources.kotlin?.addGeneratedSourceDirectory(generateApiClient, GenerateTask::outputDir) }
+}
 
 dependencies {
     implementation(libs.androidx.core.ktx)

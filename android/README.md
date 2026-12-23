@@ -18,7 +18,7 @@ Native Android app (Kotlin, Jetpack Compose) for PawsitiveMileage. It talks to t
 
 ## Build
 
-Requires JDK 17 and the Android SDK (platform 36). Android Studio provides both; open `android/`.
+Requires JDK 17 and the Android SDK (platform 37.2). Android Studio provides both; open `android/`.
 
 ```bash
 cd android
@@ -29,6 +29,8 @@ cd android
 ```
 
 On the command line, put the SDK path in `android/local.properties` (`sdk.dir=…`, git-ignored) or set `ANDROID_HOME`.
+
+`compileSdk` follows what the libraries need. `targetSdk` (36) is raised separately, because it changes how the app behaves on a device and needs testing there.
 
 ### Flavors
 
