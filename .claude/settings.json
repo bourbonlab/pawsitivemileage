@@ -6,5 +6,17 @@
       "Bash(aws dynamodb get-item --profile pawsitivemileage:*)",
       "Bash(aws ssm get-parameter --profile pawsitivemileage:*)"
     ]
+  },
+  "enabledPlugins": {
+    "pstack@cursor-plugins": true,
+    "mattpocock-skills@claude-plugins-official": true
+  },
+  "extraKnownMarketplaces": {
+    "cursor-plugins": {
+      "source": {
+        "source": "github",
+        "repo": "cursor/plugins"
+      }
+    }
   }
 }
