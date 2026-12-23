@@ -1,12 +1,12 @@
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { Vehicle } from '@pawsitivemileage/contracts';
-import { getUserEmail, getSharedPermission } from '../lib/authSharing.js';
 import { CONFLICT_MESSAGE, checkIfMatch, ifMatchCondition, isConditionFailure } from '../lib/concurrency.js';
 import { getDocClient, getTableName } from '../lib/dynamo.js';
 import { Failure } from '../lib/failure.js';
 import { success } from '../lib/response.js';
 import { photoKeyFieldError } from '../lib/s3.js';
 import { serve, type ApiRequest } from '../lib/serve.js';
+import { requireVehicle } from '../lib/vehicleAccess.js';
 
 export const handler = serve('vehicleCrud', {
   listVehicles, createVehicle, getVehicle, updateVehicle, archiveVehicle,
@@ -92,89 +92,21 @@ async function createVehicle({ body, newId: vehicleId, userId, requestId, log }:
 }
 
 
-/**
- * GET /v1/vehicles/{vehicleId}
- * Get a single vehicle by userId + vehicleId composite key.
- * Falls back to shared access if the caller doesn't own the vehicle.
- */
+/** GET /v1/vehicles/{vehicleId} — for the owner and anyone it's shared with */
 async function getVehicle({ params: { vehicleId }, userId, requestId, log }: ApiRequest<'getVehicle'>) {
-  const tableName = getTableName('VEHICLES_TABLE');
-  const docClient = getDocClient();
-
-  // Try direct ownership first
-  const result = await docClient.send(
-    new GetCommand({
-      TableName: tableName,
-      Key: { userId, vehicleId },
-    }),
-  );
-
-  if (result.Item) {
-    log.info(`Retrieved vehicle ${vehicleId}`);
-    return success(result.Item as Vehicle, requestId);
-  }
-
-  // Not the owner — check shared access
-  const email = await getUserEmail(userId);
-  if (email) {
-    const sharedPermission = await getSharedPermission(email, vehicleId);
-    if (sharedPermission) {
-      // Find the owner's userId from the sharing table and fetch the vehicle
-      const sharingTable = getTableName('SHARING_TABLE');
-      const shareResult = await docClient.send(
-        new QueryCommand({
-          TableName: sharingTable,
-          IndexName: 'GSI1',
-          KeyConditionExpression: 'GSI1PK = :email AND GSI1SK = :vehicleId',
-          ExpressionAttributeValues: {
-            ':email': email,
-            ':vehicleId': vehicleId,
-          },
-          Limit: 1,
-        }),
-      );
-
-      const shareItem = shareResult.Items?.[0];
-      if (shareItem?.ownerUserId) {
-        const ownerResult = await docClient.send(
-          new GetCommand({
-            TableName: tableName,
-            Key: { userId: shareItem.ownerUserId as string, vehicleId },
-          }),
-        );
-
-        if (ownerResult.Item) {
-          log.info(`Retrieved shared vehicle ${vehicleId}`);
-          return success(ownerResult.Item as Vehicle, requestId);
-        }
-      }
-    }
-  }
-
-  throw new Failure('NOT_FOUND', 'Vehicle not found');
+  const { vehicle } = await requireVehicle(userId, vehicleId, 'read');
+  log.info(`Retrieved vehicle ${vehicleId}`);
+  return success(vehicle, requestId);
 }
 
 /**
  * PUT /v1/vehicles/{vehicleId}
- * Update vehicle fields. Preserves userId, vehicleId, createdAt, and isArchived.
+ * Update vehicle fields (owner only). Preserves userId, vehicleId, createdAt, and isArchived.
  */
 async function updateVehicle({ event, params: { vehicleId }, body, userId, requestId, log }: ApiRequest<'updateVehicle'>) {
-  // Verify vehicle exists and belongs to user
-  const tableName = getTableName('VEHICLES_TABLE');
-  const docClient = getDocClient();
+  const { vehicle: existing } = await requireVehicle(userId, vehicleId, 'manage');
 
-  const existing = await docClient.send(
-    new GetCommand({
-      TableName: tableName,
-      Key: { userId, vehicleId },
-    }),
-  );
-
-  if (!existing.Item) {
-    throw new Failure('NOT_FOUND', 'Vehicle not found');
-  }
-
-  const photoKeyError = photoKeyFieldError('photoKey', body.photoKey, existing.Item.photoKey as string | undefined, userId, vehicleId, 'vehicle-photo');
+  const photoKeyError = photoKeyFieldError('photoKey', body.photoKey, existing.photoKey ?? undefined, userId, vehicleId, 'vehicle-photo');
   if (photoKeyError) {
     throw new Failure('VALIDATION_ERROR', photoKeyError);
   }
@@ -207,15 +139,15 @@ async function updateVehicle({ event, params: { vehicleId }, body, userId, reque
   expressionValues[':updatedAt'] = now;
 
   // If-Match (#25): refuse to overwrite a newer version, atomically
-  const stale = checkIfMatch(event, existing.Item.updatedAt, requestId);
+  const stale = checkIfMatch(event, existing.updatedAt, requestId);
   if (stale) return stale;
   const condition = ifMatchCondition(event);
 
   let result;
   try {
-    result = await docClient.send(
+    result = await getDocClient().send(
       new UpdateCommand({
-        TableName: tableName,
+        TableName: getTableName('VEHICLES_TABLE'),
         Key: { userId, vehicleId },
         UpdateExpression: `SET ${updates.join(', ')}`,
         ConditionExpression: condition.ConditionExpression,
@@ -235,27 +167,14 @@ async function updateVehicle({ event, params: { vehicleId }, body, userId, reque
 
 /**
  * PATCH /v1/vehicles/{vehicleId}/archive
- * Archive or unarchive a vehicle. Body: { "isArchived": true/false }
+ * Archive or unarchive a vehicle (owner only). Body: { "isArchived": true/false }
  * Does not delete associated fillup or maintenance data.
  */
 async function archiveVehicle({ event, params: { vehicleId }, body, userId, requestId, log }: ApiRequest<'archiveVehicle'>) {
-  const tableName = getTableName('VEHICLES_TABLE');
-  const docClient = getDocClient();
-
-  // Verify vehicle exists and belongs to user
-  const existing = await docClient.send(
-    new GetCommand({
-      TableName: tableName,
-      Key: { userId, vehicleId },
-    }),
-  );
-
-  if (!existing.Item) {
-    throw new Failure('NOT_FOUND', 'Vehicle not found');
-  }
+  const { vehicle: existing } = await requireVehicle(userId, vehicleId, 'manage');
 
   // If-Match (#25): refuse to overwrite a newer version, atomically
-  const stale = checkIfMatch(event, existing.Item.updatedAt, requestId);
+  const stale = checkIfMatch(event, existing.updatedAt, requestId);
   if (stale) return stale;
   const condition = ifMatchCondition(event);
 
@@ -263,9 +182,9 @@ async function archiveVehicle({ event, params: { vehicleId }, body, userId, requ
 
   let result;
   try {
-    result = await docClient.send(
+    result = await getDocClient().send(
       new UpdateCommand({
-        TableName: tableName,
+        TableName: getTableName('VEHICLES_TABLE'),
         Key: { userId, vehicleId },
         UpdateExpression: 'SET #isArchived = :isArchived, #updatedAt = :updatedAt',
         ConditionExpression: condition.ConditionExpression,

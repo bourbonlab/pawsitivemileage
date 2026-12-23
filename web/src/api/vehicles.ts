@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import type { OperationBody } from '@pawsitivemileage/sdk';
+import type { OperationBody, Vehicle } from '@pawsitivemileage/sdk';
 import { api } from './client';
+import { useCreate } from './useCreate';
 
 export function useVehicles(filter?: 'active' | 'archived') {
   return useQuery({
@@ -19,24 +20,28 @@ export function useVehicle(vehicleId: string | undefined) {
 
 export function useCreateVehicle() {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (data: OperationBody<'createVehicle'>) => api.createVehicle({ body: data }),
+  return useCreate({
+    create: (body: OperationBody<'createVehicle'>, idempotencyKey) => api.createVehicle({ body, idempotencyKey }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['vehicles'] });
     },
   });
 }
 
-export function useUpdateVehicle(vehicleId: string) {
+/** Saves changes to `vehicle`, unless it was changed elsewhere since it was loaded (409) */
+export function useUpdateVehicle(vehicle: Pick<Vehicle, 'vehicleId' | 'updatedAt'>) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: OperationBody<'updateVehicle'>) => api.updateVehicle({ params: { vehicleId }, body: data }),
-    onSuccess: () => {
+    mutationFn: (body: OperationBody<'updateVehicle'>) =>
+      api.updateVehicle({ params: { vehicleId: vehicle.vehicleId }, body, ifMatch: vehicle.updatedAt }),
+    // Also after a refusal: the vehicle may be newer than the one shown
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: ['vehicles'] });
     },
   });
 }
 
+/** Sets one flag whatever else changed, so there's no version check */
 export function useArchiveVehicle(vehicleId: string) {
   const qc = useQueryClient();
   return useMutation({

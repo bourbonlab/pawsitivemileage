@@ -17,7 +17,6 @@ const KEYS: Record<string, [partition: string, sort?: string]> = {
   SHARING_TABLE: ['ownerUserId', 'vehicleEmailKey'],
   IDEMPOTENCY_TABLE: ['id'],
 };
-const INDEX_KEYS: [string, string] = ['GSI1PK', 'GSI1SK'];
 const MAX_TRANSACTION = 100;
 const MAX_BATCH = 25;
 
@@ -127,11 +126,12 @@ export class FakeDynamo {
   private query(input: Item) {
     const table = input.TableName as string;
     const source = (!input.ConsistentRead && this.replica?.get(table)) || this.rows(table);
-    const names = input.IndexName ? INDEX_KEYS : KEYS[table];
+    const names = input.IndexName ? [`${input.IndexName}PK`, `${input.IndexName}SK`] : KEYS[table];
     let rows = this.sorted(table, source);
     (input.KeyConditionExpression as string).split(' AND ').forEach((term, i) => {
       const value = input.ExpressionAttributeValues[/:\w+/.exec(term)![0]];
-      rows = rows.filter((row) => (term.startsWith('begins_with') ? String(row[names[i]!]).startsWith(value) : row[names[i]!] === value));
+      const matches = term.startsWith('begins_with') ? (key: string) => key.startsWith(value) : term.includes('>=') ? (key: string) => key >= value : (key: string) => key === value;
+      rows = rows.filter((row) => typeof row[names[i]!] === 'string' && matches(row[names[i]!]));
     });
     if (input.ScanIndexForward === false) rows.reverse();
 

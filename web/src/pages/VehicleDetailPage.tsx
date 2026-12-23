@@ -14,16 +14,15 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter,
   DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useVehicle, useUpdateVehicle, useArchiveVehicle } from '@/api/vehicles';
-import { useFillups, useDeleteFillup, useEditFillup } from '@/api/fillups';
-import { useMaintenanceRecords, useReminders, useDeleteMaintenance, useEditMaintenance } from '@/api/maintenance';
+import { useFillups, useDeleteFillup } from '@/api/fillups';
+import { useMaintenanceRecords, useReminders, useDeleteMaintenance } from '@/api/maintenance';
 import { FillupList } from '@/components/FillupList';
-import type { FillupEditData } from '@/components/FillupList';
 import { FillupMap } from '@/components/FillupMap';
 import { MaintenanceList } from '@/components/MaintenanceList';
-import type { MaintenanceEditData } from '@/components/MaintenanceList';
+import { SaveError } from '@/components/SaveError';
+import { VehicleFields, readVehicleFields } from '@/components/VehicleFields';
 import { ReminderBanner } from '@/components/ReminderBanner';
 import { PhotoUpload } from '@/components/PhotoUpload';
 import { ImportDialog } from '@/components/ImportDialog';
@@ -49,9 +48,7 @@ export default function VehicleDetailPage() {
   const remindersQuery = useReminders(vehicleId);
 
   const deleteFillup = useDeleteFillup(vehicleId ?? '');
-  const editFillup = useEditFillup(vehicleId ?? '');
   const deleteMaintenance = useDeleteMaintenance(vehicleId ?? '');
-  const editMaintenance = useEditMaintenance(vehicleId ?? '');
   const archiveVehicle = useArchiveVehicle(vehicleId ?? '');
 
   const [editOpen, setEditOpen] = useState(false);
@@ -205,6 +202,11 @@ export default function VehicleDetailPage() {
         </p>
       )}
 
+      {/* Changes made from this page without a form */}
+      <div className="mt-3 empty:hidden">
+        <SaveError error={deleteFillup.error ?? deleteMaintenance.error ?? archiveVehicle.error} />
+      </div>
+
       <Tabs value={tab} onValueChange={setTab} className="mt-5 gap-4">
         <TabsList className="w-full sm:w-fit">
           <TabsTrigger value="dash">
@@ -263,9 +265,7 @@ export default function VehicleDetailPage() {
                   fillups={fillupsQuery.data ?? []}
                   vehicleId={vehicleId!}
                   onDelete={(id) => deleteFillup.mutate(id)}
-                  onEdit={(fillupId, data) => editFillup.mutate({ fillupId, data: data as Parameters<typeof editFillup.mutate>[0]['data'] })}
                   isDeleting={deleteFillup.isPending}
-                  isEditing={editFillup.isPending}
                   readOnly={!canEdit}
                 />
               </TabsContent>
@@ -301,9 +301,7 @@ export default function VehicleDetailPage() {
               records={maintenanceQuery.data ?? []}
               vehicleId={vehicleId!}
               onDelete={(id) => deleteMaintenance.mutate(id)}
-              onEdit={(recordId, data) => editMaintenance.mutate({ recordId, data: data as Parameters<typeof editMaintenance.mutate>[0]['data'] })}
               isDeleting={deleteMaintenance.isPending}
-              isEditing={editMaintenance.isPending}
               readOnly={!canEdit}
             />
           )}
@@ -336,11 +334,7 @@ export default function VehicleDetailPage() {
       />
 
       {/* Edit dialog */}
-      <EditVehicleDialog
-        vehicle={vehicle}
-        open={editOpen}
-        onOpenChange={setEditOpen}
-      />
+      {editOpen && <EditVehicleDialog vehicle={vehicle} onClose={() => setEditOpen(false)} />}
 
       {/* Sharing management dialog (owner only) */}
       {!isSharedUser && (
@@ -368,109 +362,45 @@ function Spinner({ label }: { label: string }) {
 /*  Edit Vehicle Dialog                                                */
 /* ------------------------------------------------------------------ */
 
-function EditVehicleDialog({
-  vehicle,
-  open,
-  onOpenChange,
-}: {
-  vehicle: Vehicle;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const updateVehicle = useUpdateVehicle(vehicle.vehicleId);
-  const [photoKey, setPhotoKey] = useState<string | undefined>(vehicle.photoKey ?? undefined);
+/** Stays open until the change is saved, and says why when it isn't */
+function EditVehicleDialog({ vehicle: current, onClose }: { vehicle: Vehicle; onClose: () => void }) {
+  // The version being edited: the page may load a newer one while this is open
+  const [vehicle] = useState(current);
+  const updateVehicle = useUpdateVehicle(vehicle);
+  const [photoKey, setPhotoKey] = useState<string | null>(vehicle.photoKey ?? null);
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const fd = new FormData(e.currentTarget);
-
-    const nickname = (fd.get('nickname') as string).trim();
-    const make = (fd.get('make') as string).trim();
-    const model = (fd.get('model') as string).trim();
-    const yearStr = (fd.get('year') as string).trim();
-    const vin = (fd.get('vin') as string).trim() || undefined;
-    const licensePlate = (fd.get('licensePlate') as string).trim() || undefined;
-
-    if (!nickname || !make || !model || !yearStr) return;
-
-    updateVehicle.mutate(
-      { nickname, make, model, year: Number(yearStr), photoKey, vin, licensePlate },
-      { onSuccess: () => onOpenChange(false) },
-    );
+    const fields = readVehicleFields(e.currentTarget);
+    if (fields) updateVehicle.mutate({ ...fields, photoKey }, { onSuccess: onClose });
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="sm:max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Edit Vehicle</DialogTitle>
           <DialogDescription>Update your vehicle details.</DialogDescription>
         </DialogHeader>
 
         <form id="edit-vehicle-form" onSubmit={handleSubmit} className="grid gap-4 py-2">
-          {/* Vehicle photo */}
           <div className="grid gap-1.5">
             <Label>Vehicle Photo</Label>
             <PhotoUpload
               uploadType="vehicle-photo"
               vehicleId={vehicle.vehicleId}
-              onUploadComplete={(key) => setPhotoKey(key)}
-              currentPhotoKey={vehicle.photoKey ?? undefined}
+              onUploadComplete={setPhotoKey}
+              onPhotoRemoved={() => setPhotoKey(null)}
+              currentPhotoKey={photoKey ?? undefined}
             />
           </div>
-
-          <div className="grid gap-1.5">
-            <Label htmlFor="edit-nickname">Nickname</Label>
-            <Input id="edit-nickname" name="nickname" defaultValue={vehicle.nickname} required />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="edit-make">Make</Label>
-            <Input id="edit-make" name="make" defaultValue={vehicle.make} required />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="edit-model">Model</Label>
-            <Input id="edit-model" name="model" defaultValue={vehicle.model} required />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="edit-year">Year</Label>
-            <Input
-              id="edit-year"
-              name="year"
-              type="number"
-              min={1900}
-              max={new Date().getFullYear() + 2}
-              defaultValue={vehicle.year}
-              required
-            />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="edit-vin">VIN</Label>
-            <Input
-              id="edit-vin"
-              name="vin"
-              maxLength={17}
-              defaultValue={vehicle.vin ?? ''}
-              placeholder="e.g. 1HGBH41JXMN109186"
-            />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="edit-licensePlate">License Plate</Label>
-            <Input
-              id="edit-licensePlate"
-              name="licensePlate"
-              maxLength={20}
-              defaultValue={vehicle.licensePlate ?? ''}
-              placeholder="e.g. ABC-1234"
-            />
-          </div>
+          <VehicleFields id="edit-vehicle" vehicle={vehicle} />
         </form>
 
+        <SaveError error={updateVehicle.error} />
+
         <DialogFooter>
-          <Button
-            type="submit"
-            form="edit-vehicle-form"
-            disabled={updateVehicle.isPending}
-          >
+          <Button type="submit" form="edit-vehicle-form" disabled={updateVehicle.isPending}>
             {updateVehicle.isPending && <Loader2 className="animate-spin" />}
             {updateVehicle.isPending ? 'Saving…' : 'Save Changes'}
           </Button>

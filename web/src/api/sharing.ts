@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { OperationBody } from '@pawsitivemileage/sdk';
 import { api } from './client';
+import { useCreate } from './useCreate';
 
 export function useSharedVehicles() {
   return useQuery({
@@ -19,8 +20,8 @@ export function useVehicleShares(vehicleId: string) {
 
 export function useCreateShare(vehicleId: string) {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (data: OperationBody<'shareVehicle'>) => api.shareVehicle({ params: { vehicleId }, body: data }),
+  return useCreate({
+    create: (body: OperationBody<'shareVehicle'>, idempotencyKey) => api.shareVehicle({ params: { vehicleId }, body, idempotencyKey }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['vehicleShares', vehicleId] });
       qc.invalidateQueries({ queryKey: ['sharedVehicles'] });

@@ -1,5 +1,6 @@
 import { QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { getDocClient, getTableName } from '../lib/dynamo.js';
+import { countItems } from '../lib/pagination.js';
 import { success } from '../lib/response.js';
 import { serve, type ApiRequest } from '../lib/serve.js';
 
@@ -22,20 +23,17 @@ async function adminStats({ requestId, log }: ApiRequest<'adminStats'>) {
 
   // Run aggregate counts in parallel
   const [totalUsers, totalVehicles, totalFillups] = await Promise.all([
-    countFromGSI(docClient, usersTable, 'GSI1', 'USERS'),
-    countFromGSI(docClient, vehiclesTable, 'GSI1', 'VEHICLES'),
-    countFromGSI(docClient, fillupsTable, 'GSI2', 'FILLUPS'),
+    countFromGSI(usersTable, 'GSI1', 'USERS'),
+    countFromGSI(vehiclesTable, 'GSI1', 'VEHICLES'),
+    countFromGSI(fillupsTable, 'GSI2', 'FILLUPS'),
   ]);
 
   // Active users: users with fillups in the last 30 days
-  const thirtyDaysAgo = new Date();
-  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-  const thirtyDaysAgoISO = thirtyDaysAgo.toISOString();
-
-  const activeUsers = await countActiveUsers(docClient, fillupsTable, thirtyDaysAgoISO);
+  const since = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+  const activeUsers = await countActiveUsers(docClient, fillupsTable, since);
 
   // Usage trends: monthly fillup counts for the last 6 months
-  const usageTrends = await getUsageTrends(docClient, fillupsTable);
+  const usageTrends = await getUsageTrends(fillupsTable);
 
   const stats = {
     totalUsers,
@@ -49,38 +47,13 @@ async function adminStats({ requestId, log }: ApiRequest<'adminStats'>) {
   return success(stats, requestId);
 }
 
-/**
- * Count all items in a GSI by partition key value using Select: 'COUNT'.
- * Handles pagination to get the full count.
- */
-async function countFromGSI(
-  docClient: ReturnType<typeof getDocClient>,
-  tableName: string,
-  indexName: string,
-  pkValue: string,
-): Promise<number> {
-  let total = 0;
-  let lastKey: Record<string, unknown> | undefined;
-
-  do {
-    const pkAttr = indexName === 'GSI2' ? 'GSI2PK' : 'GSI1PK';
-    const result = await docClient.send(
-      new QueryCommand({
-        TableName: tableName,
-        IndexName: indexName,
-        KeyConditionExpression: `${pkAttr} = :pk`,
-        ExpressionAttributeValues: { ':pk': pkValue },
-        Select: 'COUNT',
-        ExclusiveStartKey: lastKey,
-      }),
-    );
-
-    total += result.Count ?? 0;
-    lastKey = result.LastEvaluatedKey as Record<string, unknown> | undefined;
-  } while (lastKey);
-
-  return total;
-}
+/** Number of items under one partition of an index */
+const countFromGSI = (TableName: string, index: 'GSI1' | 'GSI2', partition: string) => countItems({
+  TableName,
+  IndexName: index,
+  KeyConditionExpression: `${index}PK = :pk`,
+  ExpressionAttributeValues: { ':pk': partition },
+});
 
 /**
  * Count distinct users who have at least one fillup since the given date.
@@ -126,56 +99,18 @@ async function countActiveUsers(
  * Get monthly fillup counts for the last 6 months.
  * Returns an array of { month: "YYYY-MM", count: number } sorted chronologically.
  */
-async function getUsageTrends(
-  docClient: ReturnType<typeof getDocClient>,
-  fillupsTable: string,
-): Promise<Array<{ month: string; count: number }>> {
+async function getUsageTrends(fillupsTable: string): Promise<Array<{ month: string; count: number }>> {
+  // The index is sorted by date (YYYY-MM-DD), so a month is every key starting with YYYY-MM
   const now = new Date();
-  const months: Array<{ month: string; start: string; end: string }> = [];
+  const months = [5, 4, 3, 2, 1, 0].map((ago) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - ago, 1)).toISOString().slice(0, 7));
 
-  for (let i = 5; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const monthLabel = `${year}-${month}`;
-
-    const nextMonth = new Date(year, d.getMonth() + 1, 1);
-    months.push({
-      month: monthLabel,
-      start: d.toISOString(),
-      end: nextMonth.toISOString(),
-    });
-  }
-
-  // Query each month's count in parallel
-  const trends = await Promise.all(
-    months.map(async ({ month, start, end }) => {
-      let count = 0;
-      let lastKey: Record<string, unknown> | undefined;
-
-      do {
-        const result = await docClient.send(
-          new QueryCommand({
-            TableName: fillupsTable,
-            IndexName: 'GSI2',
-            KeyConditionExpression: 'GSI2PK = :pk AND GSI2SK BETWEEN :start AND :end',
-            ExpressionAttributeValues: {
-              ':pk': 'FILLUPS',
-              ':start': start,
-              ':end': end,
-            },
-            Select: 'COUNT',
-            ExclusiveStartKey: lastKey,
-          }),
-        );
-
-        count += result.Count ?? 0;
-        lastKey = result.LastEvaluatedKey as Record<string, unknown> | undefined;
-      } while (lastKey);
-
-      return { month, count };
+  return Promise.all(months.map(async (month) => ({
+    month,
+    count: await countItems({
+      TableName: fillupsTable,
+      IndexName: 'GSI2',
+      KeyConditionExpression: 'GSI2PK = :pk AND begins_with(GSI2SK, :month)',
+      ExpressionAttributeValues: { ':pk': 'FILLUPS', ':month': month },
     }),
-  );
-
-  return trends;
+  })));
 }

@@ -11,41 +11,25 @@ import {
   DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import { PhotoUpload } from '@/components/PhotoUpload';
-import { LocationPicker } from '@/components/LocationPicker';
+import { MaintenanceDetails, MaintenanceOptions, useMaintenanceForm } from '@/components/MaintenanceFields';
+import { LocationFields } from '@/components/RecordFields';
+import { SaveError } from '@/components/SaveError';
+import { useUpdateMaintenance } from '@/api/maintenance';
 import { PaginationControls } from '@/components/PaginationControls';
 import { usePagination } from '@/lib/use-pagination';
 import type { MaintenanceRecord } from '@pawsitivemileage/sdk';
 
 type SortField = 'datePerformed' | 'odometerAtService' | 'cost';
 
-export interface MaintenanceEditData {
-  datePerformed: string;
-  odometerAtService: number;
-  cost: number;
-  location?: string;
-  locationLat?: number;
-  locationLng?: number;
-  stationName?: string;
-  address?: string;
-  notes?: string;
-  receiptPhotoKey?: string | null;
-}
-
 interface MaintenanceListProps {
   records: MaintenanceRecord[];
   vehicleId: string;
   onDelete: (recordId: string) => void;
-  onEdit: (recordId: string, data: MaintenanceEditData) => void;
   isDeleting?: boolean;
-  isEditing?: boolean;
   readOnly?: boolean;
 }
 
-export function MaintenanceList({ records, vehicleId, onDelete, onEdit, isDeleting, isEditing, readOnly }: MaintenanceListProps) {
+export function MaintenanceList({ records, vehicleId, onDelete, isDeleting, readOnly }: MaintenanceListProps) {
   const [sortField, setSortField] = useState<SortField>('datePerformed');
   const [sortAsc, setSortAsc] = useState(false);
   const [editingRecord, setEditingRecord] = useState<MaintenanceRecord | null>(null);
@@ -177,17 +161,7 @@ export function MaintenanceList({ records, vehicleId, onDelete, onEdit, isDeleti
       />
 
       {editingRecord && (
-        <EditMaintenanceDialog
-          record={editingRecord}
-          vehicleId={vehicleId}
-          open={!!editingRecord}
-          onOpenChange={(open) => { if (!open) setEditingRecord(null); }}
-          onSave={(data) => {
-            onEdit(editingRecord.recordId, data);
-            setEditingRecord(null);
-          }}
-          isSaving={isEditing}
-        />
+        <EditMaintenanceDialog record={editingRecord} vehicleId={vehicleId} onClose={() => setEditingRecord(null)} />
       )}
 
       <DetailPeekDialog
@@ -217,141 +191,37 @@ function SortableHead({
 }
 
 
-/* ------------------------------------------------------------------ */
-/*  Edit Maintenance Dialog                                            */
-/* ------------------------------------------------------------------ */
+/** Stays open until the change is saved, and says why when it isn't */
+function EditMaintenanceDialog({ record, vehicleId, onClose }: { record: MaintenanceRecord; vehicleId: string; onClose: () => void }) {
+  const form = useMaintenanceForm(record);
+  const update = useUpdateMaintenance(vehicleId, record);
 
-function EditMaintenanceDialog({
-  record,
-  vehicleId,
-  open,
-  onOpenChange,
-  onSave,
-  isSaving,
-}: {
-  record: MaintenanceRecord;
-  vehicleId: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onSave: (data: MaintenanceEditData) => void;
-  isSaving?: boolean;
-}) {
-  const [receiptPhotoKey, setReceiptPhotoKey] = useState<string | null | undefined>(
-    record.receiptPhotoKey,
-  );
-  const [locationLat, setLocationLat] = useState<number | undefined>(record.locationLat ?? undefined);
-  const [locationLng, setLocationLng] = useState<number | undefined>(record.locationLng ?? undefined);
-  const [stationName, setStationName] = useState<string | undefined>(record.stationName ?? undefined);
-  const [locationAddress, setLocationAddress] = useState<string | undefined>(record.address ?? undefined);
-
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const fd = new FormData(e.currentTarget);
-
-    const datePerformed = (fd.get('datePerformed') as string).trim();
-    const odometerAtService = parseFloat(fd.get('odometerAtService') as string);
-    const cost = parseFloat(fd.get('cost') as string);
-    const notes = (fd.get('notes') as string)?.trim() || undefined;
-
-    if (!datePerformed || isNaN(odometerAtService) || isNaN(cost)) return;
-
-    onSave({ datePerformed, odometerAtService, cost, locationLat, locationLng, stationName, address: locationAddress, notes, receiptPhotoKey });
+    const body = form.body();
+    if (body) update.mutate(body, { onSuccess: onClose });
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="sm:max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Edit Maintenance</DialogTitle>
-          <DialogDescription>
-            Update the maintenance record details.
-          </DialogDescription>
+          <DialogDescription>Update the maintenance record details.</DialogDescription>
         </DialogHeader>
 
         <form id="edit-maint-form" onSubmit={handleSubmit} className="grid gap-4 py-2">
-          <div className="grid gap-1.5">
-            <Label htmlFor="edit-maint-date">Date</Label>
-            <Input
-              id="edit-maint-date"
-              name="datePerformed"
-              type="date"
-              defaultValue={record.datePerformed}
-              required
-            />
-          </div>
-
-          <div className="grid gap-1.5">
-            <Label htmlFor="edit-maint-odometer">Odometer at Service</Label>
-            <Input
-              id="edit-maint-odometer"
-              name="odometerAtService"
-              type="number"
-              inputMode="numeric"
-              min="0"
-              defaultValue={record.odometerAtService}
-              required
-            />
-          </div>
-
-          <div className="grid gap-1.5">
-            <Label htmlFor="edit-maint-cost">Cost ($)</Label>
-            <Input
-              id="edit-maint-cost"
-              name="cost"
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              min="0"
-              defaultValue={record.cost}
-              required
-            />
-          </div>
-
-          <div className="grid gap-1.5">
-            <Label htmlFor="edit-maint-notes">Notes</Label>
-            <Textarea
-              id="edit-maint-notes"
-              name="notes"
-              rows={2}
-              defaultValue={record.notes ?? ''}
-            />
-          </div>
-
-          <div className="grid gap-1.5">
-            <Label>Receipt Photo</Label>
-            <PhotoUpload
-              uploadType="receipt-photo"
-              vehicleId={vehicleId}
-              onUploadComplete={setReceiptPhotoKey}
-              onPhotoRemoved={() => setReceiptPhotoKey(null)}
-              currentPhotoKey={receiptPhotoKey ?? undefined}
-            />
-          </div>
-
-          <LocationPicker
-            initialData={{
-              locationLat: record.locationLat,
-              locationLng: record.locationLng,
-              stationName: record.stationName,
-              address: record.address,
-            }}
-            onLocationChange={(loc) => {
-              setLocationLat(loc.locationLat);
-              setLocationLng(loc.locationLng);
-              setStationName(loc.stationName);
-              setLocationAddress(loc.address);
-            }}
-          />
+          <MaintenanceDetails id="edit-maint" form={form} />
+          <MaintenanceOptions id="edit-maint" vehicleId={vehicleId} form={form} />
+          <LocationFields extras={form.extras} onChange={form.changeExtras} />
         </form>
 
+        <SaveError error={update.error} />
+
         <DialogFooter>
-          <Button
-            type="submit"
-            form="edit-maint-form"
-            disabled={isSaving}
-          >
-            {isSaving && <Loader2 className="size-4 animate-spin" />}
-            {isSaving ? 'Saving…' : 'Save Changes'}
+          <Button type="submit" form="edit-maint-form" disabled={!form.complete || update.isPending}>
+            {update.isPending && <Loader2 className="size-4 animate-spin" />}
+            {update.isPending ? 'Saving…' : 'Save Changes'}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -98,6 +98,7 @@
 }
 
 .dark {
+  color-scheme: dark; /* scrollbars, date pickers */
   --background: #191613;
   --foreground: #eeeae4;
   --card: #221e1a;

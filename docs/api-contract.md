@@ -80,7 +80,7 @@ Creates for vehicles, fill-ups, maintenance records and shares accept an `Idempo
 - Only successes are stored. After an error, a retry with the same key runs again.
 - Each key is given the ID of the record it will create. If the outcome of the first attempt was never recorded (the function was killed), a retry can take over after 60 seconds, and finds the record by that ID instead of creating a second one.
 - DynamoDB removes expired records late, so the 24 hours are also checked in code.
-- The SDK takes `idempotencyKey` on these four operations. `pm` retries once with the same key; Android uses each queued entry's ID.
+- The SDK takes `idempotencyKey` on these four operations. `pm` retries once with the same key; Android uses each queued entry's ID; the web app keeps the key when the same form is submitted again after a failure.
 
 ### Conflict detection
 
@@ -88,7 +88,12 @@ Creates for vehicles, fill-ups, maintenance records and shares accept an `Idempo
 - Vehicle update/archive and fill-up/maintenance updates accept `If-Match`: the raw `updatedAt`, `"…"` or `W/"…"`. A stale value gets `409 CONFLICT`. Without `If-Match`, the last write wins.
 - Vehicles use a DynamoDB condition, so the check is atomic.
 - Every fill-up and maintenance change is one transaction (`api/src/lib/records/store.ts`), conditional on each record it writes being unchanged since it was read. If one did change, the edit is redone on the current records and `If-Match` is checked again; after six tries it's a `409`, with or without `If-Match`.
+- Android and the web app send it with every edit of a fill-up, maintenance record or vehicle. The web app keeps the form open and says the record was changed elsewhere.
 - CORS allows `Idempotency-Key`, `If-Match` and `X-Client`, and exposes `ETag` and `Idempotent-Replayed`.
+
+### Access to a vehicle
+
+`requireVehicle()` (`api/src/lib/vehicleAccess.ts`) decides it for every route. Without any access the answer is `404 Vehicle not found`, the same as for a vehicle that doesn't exist, so IDs can't be probed. Someone the vehicle is shared with gets a `403` for what their permission doesn't allow.
 
 ### Dates
 
@@ -158,6 +163,7 @@ cd cli && npx tsx src/contract-check.ts --env staging      # or --env production
 | 2026-10-21, v1.1.0 (PR #30) | **Adopted and hardened:** handlers validate with the contract (#18), the web app moved to the SDK (#19), responses lost their DynamoDB keys (#20), plus media URLs, access tokens (#22), `/v1/meta`, idempotency (#24), `If-Match` (#25) and pagination (#26). Then the `pm` CLI (#27). |
 | v1.2.0 – v1.4.0 | **Android** (#28, #38) on the generated Kotlin client; account deletion (#41). |
 | 2026-12-23 | **Handlers run from the route table** (`serve()`), dates are checked, and all fill-up and maintenance changes go through one module, in transactions. |
+| 2026-12-23 | **One rule for vehicle access** (404 without access, 403 for a share that isn't enough), one module for period totals, and the web app sends `Idempotency-Key` and `If-Match`. |
 
 Findings along the way:
 - Before the contract, the web app kept its own copy of the types, and it had drifted from the API: year-over-year was `{ summaries: […] }` with per-year trends, not `{ years, trends }`; admin stats had `usageTrends`; responses leaked `GSI*PK/SK`, `fillupDateId` and `serviceDateId`. The contract describes what the API returns, and the drift was fixed in the web app.

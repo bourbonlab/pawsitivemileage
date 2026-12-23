@@ -271,7 +271,7 @@ The following security practices are well-implemented:
 
 - **Authentication:** Cognito JWT validation at the API Gateway level — handlers never see unauthenticated requests
 - **Authorization:** Every handler extracts `userId` from JWT claims and scopes data access accordingly. Admin handlers verify `isAdmin` from DynamoDB before processing
-- **Vehicle ownership:** `fillupCrud`, `maintenanceCrud`, `analytics`, `exportData`, and `importData` all verify vehicle ownership before operating on data. When ownership fails, handlers fall back to shared access checks via `authSharing.ts`, enforcing permission-based access (readonly, fuel, maintenance, full)
+- **Vehicle ownership:** `fillupCrud`, `maintenanceCrud`, `analytics`, `exportData`, and `importData` all verify vehicle ownership before operating on data. All vehicle routes use one check, `requireVehicle()` (`api/src/lib/vehicleAccess.ts`): the owner, or a share whose permission allows it (readonly, fuel, maintenance, full). Without access the vehicle looks like it doesn't exist (404)
 - **S3 access control:** All buckets use `BlockPublicAccess.BLOCK_ALL`, CloudFront uses OAC (not OAI), presigned URLs are scoped to `{userId}/{vehicleId}/`
 - **IAM least privilege:** Each Lambda function is granted only the specific DynamoDB tables and S3 buckets it needs (read-only where possible)
 - **CORS:** Properly scoped to the frontend domain in production, with localhost only in non-prod
@@ -420,7 +420,7 @@ storage were sound.
 
 **Files:** `infra/lib/stacks/auth-stack.ts`, `web/src/auth/amplify-config.ts`, `api/src/lib/auth.ts`, `api/src/handlers/userProfile.ts`
 
-Shares are granted by email: `verifyAccess` and `GET /v1/vehicles/shared` look up the caller's email
+Shares are granted by email: `requireVehicle` and `GET /v1/vehicles/shared` look up the caller's email
 in the Users table. That email is copied from Cognito when the profile is first created, and the
 API did not check `email_verified`.
 

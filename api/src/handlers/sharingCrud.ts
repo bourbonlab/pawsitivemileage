@@ -1,30 +1,14 @@
 import { BatchGetCommand, GetCommand, PutCommand, QueryCommand, DeleteCommand } from '@aws-sdk/lib-dynamodb';
 import type { Share, SharedVehicle } from '@pawsitivemileage/contracts';
-import { getUserEmail } from '../lib/authSharing.js';
 import { getDocClient, getTableName } from '../lib/dynamo.js';
 import { Failure } from '../lib/failure.js';
 import { success } from '../lib/response.js';
 import { serve, type ApiRequest } from '../lib/serve.js';
+import { getUserEmail, requireVehicle } from '../lib/vehicleAccess.js';
 
 export const handler = serve('sharingCrud', {
   listSharedVehicles, shareVehicle, listShares, unshareVehicle,
 });
-
-/**
- * Verify that the vehicle belongs to the authenticated user.
- */
-async function verifyVehicleOwnership(userId: string, vehicleId: string): Promise<boolean> {
-  const docClient = getDocClient();
-  const tableName = getTableName('VEHICLES_TABLE');
-
-  const result = await docClient.send(new GetCommand({
-    TableName: tableName,
-    Key: { userId, vehicleId },
-    ProjectionExpression: 'vehicleId',
-  }));
-
-  return !!result.Item;
-}
 
 /**
  * GET /v1/vehicles/shared
@@ -166,11 +150,7 @@ async function shareVehicle({ params: { vehicleId }, body, newId, userId, reques
     throw new Failure('VALIDATION_ERROR', 'Cannot share a vehicle with yourself');
   }
 
-  // Verify caller owns the vehicle
-  const isOwner = await verifyVehicleOwnership(userId, vehicleId);
-  if (!isOwner) {
-    throw new Failure('FORBIDDEN', 'You do not own this vehicle');
-  }
+  await requireVehicle(userId, vehicleId, 'manage');
 
   const docClient = getDocClient();
   const tableName = getTableName('SHARING_TABLE');
@@ -236,11 +216,7 @@ async function shareVehicle({ params: { vehicleId }, body, newId, userId, reques
  * List all shares for a vehicle (owner only).
  */
 async function listShares({ params: { vehicleId }, userId, requestId }: ApiRequest<'listShares'>) {
-  // Verify caller owns the vehicle
-  const isOwner = await verifyVehicleOwnership(userId, vehicleId);
-  if (!isOwner) {
-    throw new Failure('FORBIDDEN', 'You do not own this vehicle');
-  }
+  await requireVehicle(userId, vehicleId, 'manage');
 
   const docClient = getDocClient();
   const tableName = getTableName('SHARING_TABLE');
@@ -272,11 +248,7 @@ async function listShares({ params: { vehicleId }, userId, requestId }: ApiReque
  * Revoke a share by shareId (owner only).
  */
 async function unshareVehicle({ params: { vehicleId, shareId }, userId, requestId, log }: ApiRequest<'unshareVehicle'>) {
-  // Verify caller owns the vehicle
-  const isOwner = await verifyVehicleOwnership(userId, vehicleId);
-  if (!isOwner) {
-    throw new Failure('FORBIDDEN', 'You do not own this vehicle');
-  }
+  await requireVehicle(userId, vehicleId, 'manage');
 
   const docClient = getDocClient();
   const tableName = getTableName('SHARING_TABLE');

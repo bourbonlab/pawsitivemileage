@@ -1,29 +1,17 @@
-import { useState, useMemo } from 'react';
+import { useMemo } from 'react';
 import { useParams, useNavigate, Link } from 'react-router';
 import {
   ArrowLeft, Fuel, Loader2, Info,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
-import { Textarea } from '@/components/ui/textarea';
-import { PhotoUpload } from '@/components/PhotoUpload';
-import { LocationPicker } from '@/components/LocationPicker';
-import { useCreateFillup } from '@/api/fillups';
-import { useFillups } from '@/api/fillups';
+import { FillupDetails, FillupOptions, useFillupForm } from '@/components/FillupFields';
+import { LocationFields } from '@/components/RecordFields';
+import { SaveError } from '@/components/SaveError';
+import { useCreateFillup, useFillups } from '@/api/fillups';
 import { useSharedVehicles } from '@/api/sharing';
 import { fillupsBefore, previewMetrics } from '@/lib/metrics';
 import { canEditRecords } from '@/lib/sharing';
-
-function todayISO(): string {
-  const d = new Date();
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
-}
 
 export default function AddFillupPage() {
   const { vehicleId } = useParams<{ vehicleId: string }>();
@@ -34,68 +22,20 @@ export default function AddFillupPage() {
   const sharedVehiclesQuery = useSharedVehicles();
   const sharedEntry = sharedVehiclesQuery.data?.find(sv => sv.vehicle.vehicleId === vehicleId);
 
-  // Form state — required fields
-  const [date, setDate] = useState(todayISO());
-  const [currencySpent, setCurrencySpent] = useState('');
-  const [gallonsAdded, setGallonsAdded] = useState('');
-  const [odometerReading, setOdometerReading] = useState('');
-
-  // Form state — optional fields
-  const [isPartialFill, setIsPartialFill] = useState(false);
-  const [isBusiness, setIsBusiness] = useState(false);
-  const [notes, setNotes] = useState('');
-  const [receiptPhotoKey, setReceiptPhotoKey] = useState<string | undefined>();
-  const [locationLat, setLocationLat] = useState<number | undefined>();
-  const [locationLng, setLocationLng] = useState<number | undefined>();
-  const [stationName, setStationName] = useState<string | undefined>();
-  const [address, setAddress] = useState<string | undefined>();
+  const form = useFillupForm();
+  const { entry } = form;
 
   const history = useMemo(() => fillupsQuery.data ?? [], [fillupsQuery.data]);
 
   // Live metrics preview
-  const metrics = useMemo(() => {
-    const spent = parseFloat(currencySpent);
-    const gallons = parseFloat(gallonsAdded);
-    const odometer = parseFloat(odometerReading);
-    if (isNaN(spent) || isNaN(gallons) || isNaN(odometer)) return null;
-
-    return previewMetrics({ date, currencySpent: spent, gallonsAdded: gallons, odometerReading: odometer, isPartialFill }, history);
-  }, [currencySpent, gallonsAdded, odometerReading, date, isPartialFill, history]);
-
-  const isFirstFillup = fillupsBefore({ date, odometerReading: parseFloat(odometerReading) }, history).length === 0;
+  const metrics = form.complete ? previewMetrics(entry, history) : null;
+  const isFirstFillup = fillupsBefore(entry, history).length === 0;
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-
-    const spent = parseFloat(currencySpent);
-    const gallons = parseFloat(gallonsAdded);
-    const odometer = parseFloat(odometerReading);
-
-    if (isNaN(spent) || isNaN(gallons) || isNaN(odometer)) return;
-
-    createFillup.mutate(
-      {
-        date,
-        currencySpent: spent,
-        gallonsAdded: gallons,
-        odometerReading: odometer,
-        isPartialFill: isPartialFill || undefined,
-        isBusiness: isBusiness || undefined,
-        locationLat,
-        locationLng,
-        stationName,
-        address,
-        receiptPhotoKey,
-        notes: notes.trim() || undefined,
-      },
-      {
-        onSuccess: () => navigate(`/vehicles/${vehicleId}`),
-      },
-    );
+    const body = form.body();
+    if (body) createFillup.mutate(body, { onSuccess: () => navigate(`/vehicles/${vehicleId}`) });
   }
-
-  const canSubmit =
-    !!currencySpent && !!gallonsAdded && !!odometerReading && !!date && !createFillup.isPending;
 
   if (!canEditRecords(sharedEntry?.permission)) {
     return (
@@ -133,60 +73,7 @@ export default function AddFillupPage() {
             <CardTitle className="text-base">Fillup Details</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-4">
-            <div className="grid gap-1.5">
-              <Label htmlFor="fillup-date">Date</Label>
-              <Input
-                id="fillup-date"
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                required
-              />
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="fillup-spent">Amount Spent ($)</Label>
-              <Input
-                id="fillup-spent"
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                min="0.01"
-                placeholder="0.00"
-                value={currencySpent}
-                onChange={(e) => setCurrencySpent(e.target.value)}
-                required
-              />
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="fillup-gallons">Gallons</Label>
-              <Input
-                id="fillup-gallons"
-                type="number"
-                inputMode="decimal"
-                step="0.001"
-                min="0.001"
-                placeholder="0.000"
-                value={gallonsAdded}
-                onChange={(e) => setGallonsAdded(e.target.value)}
-                required
-              />
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="fillup-odometer">Odometer Reading</Label>
-              <Input
-                id="fillup-odometer"
-                type="number"
-                inputMode="numeric"
-                min="1"
-                placeholder="Current mileage"
-                value={odometerReading}
-                onChange={(e) => setOdometerReading(e.target.value)}
-                required
-              />
-            </div>
+            <FillupDetails id="fillup" form={form} />
           </CardContent>
         </Card>
 
@@ -196,83 +83,27 @@ export default function AddFillupPage() {
             <CardTitle className="text-base">Optional</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-4">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="fillup-partial" className="cursor-pointer">
-                Partial Fill
-              </Label>
-              <Switch
-                id="fillup-partial"
-                checked={isPartialFill}
-                onCheckedChange={setIsPartialFill}
-              />
-            </div>
-
-            <div className="flex items-center justify-between">
-              <Label htmlFor="fillup-business" className="cursor-pointer">
-                Business
-              </Label>
-              <Switch
-                id="fillup-business"
-                checked={isBusiness}
-                onCheckedChange={setIsBusiness}
-              />
-            </div>
-
-            <div className="grid gap-1.5">
-              <Label htmlFor="fillup-notes">Notes</Label>
-              <Textarea
-                id="fillup-notes"
-                placeholder="Any notes about this fillup…"
-                rows={3}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-              />
-            </div>
-
-            {vehicleId && (
-              <div className="grid gap-1.5">
-                <Label>Receipt Photo</Label>
-                <PhotoUpload
-                  uploadType="receipt-photo"
-                  vehicleId={vehicleId}
-                  onUploadComplete={setReceiptPhotoKey}
-                />
-              </div>
-            )}
+            <FillupOptions id="fillup" vehicleId={vehicleId ?? ''} form={form} />
           </CardContent>
         </Card>
 
         {/* Location (optional) */}
-        <LocationPicker
-          onLocationChange={(loc) => {
-            setLocationLat(loc.locationLat);
-            setLocationLng(loc.locationLng);
-            setStationName(loc.stationName);
-            setAddress(loc.address);
-          }}
-        />
+        <LocationFields extras={form.extras} onChange={form.changeExtras} />
 
         {/* Metrics preview */}
         <MetricsPreview
           metrics={metrics}
           isFirstFillup={isFirstFillup}
-          isPartialFill={isPartialFill}
+          isPartialFill={entry.isPartialFill}
         />
 
-        {/* Error display */}
-        {createFillup.isError && (
-          <p className="text-sm text-destructive" role="alert">
-            {createFillup.error instanceof Error
-              ? createFillup.error.message
-              : 'Failed to save fillup. Please try again.'}
-          </p>
-        )}
+        <SaveError error={createFillup.error} />
 
         {/* Submit */}
         <Button
           type="submit"
           className="w-full"
-          disabled={!canSubmit}
+          disabled={!form.complete || createFillup.isPending}
         >
           {createFillup.isPending && <Loader2 className="size-4 animate-spin" />}
           {createFillup.isPending ? 'Saving…' : 'Save Fillup'}

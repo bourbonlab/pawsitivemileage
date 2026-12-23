@@ -1,51 +1,34 @@
-import { useState, useCallback } from 'react';
-import { MapPin, Navigation, Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
+import { useState } from 'react';
+import { MapPin, Navigation, Loader2, CheckCircle2, AlertCircle, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 
-interface LocationData {
-  locationLat?: number;
-  locationLng?: number;
-  stationName?: string;
-  address?: string;
+/** Where a record was made; null for what isn't set */
+export interface RecordLocation {
+  locationLat: number | null;
+  locationLng: number | null;
+  stationName: string | null;
+  address: string | null;
 }
 
 interface LocationPickerProps {
-  onLocationChange: (location: LocationData) => void;
-  /** Stored values; the API returns null for unset fields */
-  initialData?: { [K in keyof LocationData]?: LocationData[K] | null };
+  value: RecordLocation;
+  /** Only what changed; merge it into the latest value, because a location fix can arrive while the user types */
+  onChange: (changes: Partial<RecordLocation>) => void;
   className?: string;
 }
 
-type GeoStatus = 'idle' | 'loading' | 'success' | 'denied' | 'unavailable' | 'error';
+type GeoStatus = 'idle' | 'loading' | 'denied' | 'unavailable' | 'error';
 
-export function LocationPicker({ onLocationChange, initialData, className }: LocationPickerProps) {
-  const [geoStatus, setGeoStatus] = useState<GeoStatus>(
-    initialData?.locationLat != null ? 'success' : 'idle',
-  );
-  const [lat, setLat] = useState<number | undefined>(initialData?.locationLat ?? undefined);
-  const [lng, setLng] = useState<number | undefined>(initialData?.locationLng ?? undefined);
-  const [stationName, setStationName] = useState(initialData?.stationName ?? '');
-  const [address, setAddress] = useState(initialData?.address ?? '');
+export function LocationPicker({ value, onChange, className }: LocationPickerProps) {
+  const { locationLat: lat, locationLng: lng } = value;
+  const [geoStatus, setGeoStatus] = useState<GeoStatus>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const emitChange = useCallback(
-    (updates: Partial<LocationData>) => {
-      const next: LocationData = {
-        locationLat: updates.locationLat ?? lat,
-        locationLng: updates.locationLng ?? lng,
-        stationName: updates.stationName ?? (stationName || undefined),
-        address: updates.address ?? (address || undefined),
-      };
-      onLocationChange(next);
-    },
-    [lat, lng, stationName, address, onLocationChange],
-  );
-
-  const handleGeolocate = useCallback(() => {
+  function handleGeolocate() {
     if (!navigator.geolocation) {
       setGeoStatus('unavailable');
       setErrorMsg('Geolocation is not supported by your browser.');
@@ -57,12 +40,8 @@ export function LocationPicker({ onLocationChange, initialData, className }: Loc
 
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        const newLat = position.coords.latitude;
-        const newLng = position.coords.longitude;
-        setLat(newLat);
-        setLng(newLng);
-        setGeoStatus('success');
-        emitChange({ locationLat: newLat, locationLng: newLng });
+        setGeoStatus('idle');
+        onChange({ locationLat: position.coords.latitude, locationLng: position.coords.longitude });
       },
       (err) => {
         if (err.code === err.PERMISSION_DENIED) {
@@ -78,23 +57,7 @@ export function LocationPicker({ onLocationChange, initialData, className }: Loc
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
     );
-  }, [emitChange]);
-
-  const handleStationNameChange = useCallback(
-    (value: string) => {
-      setStationName(value);
-      emitChange({ stationName: value || undefined });
-    },
-    [emitChange],
-  );
-
-  const handleAddressChange = useCallback(
-    (value: string) => {
-      setAddress(value);
-      emitChange({ address: value || undefined });
-    },
-    [emitChange],
-  );
+  }
 
   return (
     <Card className={cn(className)}>
@@ -123,12 +86,22 @@ export function LocationPicker({ onLocationChange, initialData, className }: Loc
           </Button>
 
           {/* Geolocation result */}
-          {geoStatus === 'success' && lat != null && lng != null && (
+          {lat != null && lng != null && (
             <div className="flex items-center gap-2 rounded-md bg-success/12 p-2 text-xs text-success">
               <CheckCircle2 className="size-3.5 shrink-0" aria-hidden="true" />
               <span>
-                Location detected: {lat.toFixed(5)}, {lng.toFixed(5)}
+                Location: {lat.toFixed(5)}, {lng.toFixed(5)}
               </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                className="ml-auto"
+                onClick={() => onChange({ locationLat: null, locationLng: null })}
+                aria-label="Remove location"
+              >
+                <X />
+              </Button>
             </div>
           )}
 
@@ -149,8 +122,9 @@ export function LocationPicker({ onLocationChange, initialData, className }: Loc
             id="location-station"
             type="text"
             placeholder="e.g. Shell, Costco Gas"
-            value={stationName}
-            onChange={(e) => handleStationNameChange(e.target.value)}
+            maxLength={255}
+            value={value.stationName ?? ''}
+            onChange={(e) => onChange({ stationName: e.target.value })}
           />
         </div>
 
@@ -161,8 +135,9 @@ export function LocationPicker({ onLocationChange, initialData, className }: Loc
             id="location-address"
             type="text"
             placeholder="e.g. 123 Main St, City, State"
-            value={address}
-            onChange={(e) => handleAddressChange(e.target.value)}
+            maxLength={1000}
+            value={value.address ?? ''}
+            onChange={(e) => onChange({ address: e.target.value })}
           />
         </div>
       </CardContent>

@@ -1,12 +1,15 @@
 import { ulid } from 'ulid';
-import { uploadAllowed, verifyAccess } from '../lib/authSharing.js';
 import { Failure } from '../lib/failure.js';
 import { success } from '../lib/response.js';
 import { buildS3Key, getPresignedUploadUrl } from '../lib/s3.js';
 import { serve, type ApiRequest } from '../lib/serve.js';
 import { sanitizeFilename } from '../lib/validation.js';
+import { requireVehicle } from '../lib/vehicleAccess.js';
 
 const PRESIGN_EXPIRATION_SECONDS = 900; // 15 minutes
+
+/** What the caller must be allowed to do with the vehicle to upload each type of file */
+const REQUIRED_ACCESS = { 'vehicle-photo': 'manage', 'receipt-photo': 'edit-records', 'csv-import': 'import' } as const;
 
 export const handler = serve('presignUrl', { presignUpload });
 
@@ -27,14 +30,11 @@ async function presignUpload({ body, userId, requestId, log }: ApiRequest<'presi
 
   // Files are stored under the vehicle owner's ID, so a shared user's uploads stay with the
   // owner's data (and are removed with the owner's account, not the uploader's).
-  const access = await verifyAccess(userId, vehicleId, 'write-fuel');
-  if (!access.ownerUserId || !uploadAllowed(uploadType, access)) {
-    throw new Failure('FORBIDDEN', 'You do not have permission to upload files for this vehicle');
-  }
+  const { ownerUserId } = await requireVehicle(userId, vehicleId, REQUIRED_ACCESS[uploadType]);
 
   // {ownerUserId}/{vehicleId}/{type}/{ulid}-{filename} — the ULID keeps same-named uploads
   // from overwriting each other.
-  const key = buildS3Key(access.ownerUserId, vehicleId, uploadType, ulid(), sanitizedFilename);
+  const key = buildS3Key(ownerUserId, vehicleId, uploadType, ulid(), sanitizedFilename);
 
   log.info(`Generating presigned URL for ${uploadType}`);
 

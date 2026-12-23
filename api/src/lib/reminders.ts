@@ -1,4 +1,5 @@
 import type { Reminder } from '@pawsitivemileage/contracts';
+import { daysBetween } from './dates.js';
 
 export interface ReminderInput {
   schemaName: string;
@@ -14,17 +15,6 @@ export interface ReminderInput {
 const MILEAGE_THRESHOLD = 500;
 /** Threshold: show time reminder when within 30 days */
 const TIME_THRESHOLD_DAYS = 30;
-
-/**
- * Calculate the number of days between two ISO 8601 date strings.
- * Returns a positive number if `to` is after `from`.
- */
-function daysBetween(from: string, to: string): number {
-  const msPerDay = 86_400_000;
-  const fromDate = new Date(from);
-  const toDate = new Date(to);
-  return Math.floor((toDate.getTime() - fromDate.getTime()) / msPerDay);
-}
 
 /**
  * Calculate a maintenance reminder based on the last service record and current vehicle state.

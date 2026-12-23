@@ -1,4 +1,5 @@
 import type { Fillup } from '@pawsitivemileage/contracts';
+import { daysBetween } from './dates.js';
 
 export type FillupInput = Pick<Fillup, 'date' | 'currencySpent' | 'gallonsAdded' | 'odometerReading' | 'isPartialFill'>;
 export type DerivedMetrics = Pick<Fillup, 'pricePerGallon' | 'milesSinceLastFillup' | 'mpg' | 'costPerMile' | 'daysSinceLastFillup'>;
@@ -11,17 +12,6 @@ export interface PartialTotals {
 }
 
 const NO_PARTIALS: PartialTotals = { gallons: 0, miles: 0, spent: 0 };
-
-/**
- * Calculate the number of days between two ISO 8601 date strings.
- * Returns a positive integer representing the absolute day difference.
- */
-export function daysBetween(dateA: string, dateB: string): number {
-  const a = new Date(dateA);
-  const b = new Date(dateB);
-  const diffMs = Math.abs(a.getTime() - b.getTime());
-  return Math.round(diffMs / (1000 * 60 * 60 * 24));
-}
 
 /**
  * Calculate derived metrics for a single fillup.
@@ -54,7 +44,7 @@ export function calculateDerivedMetrics(
   }
 
   const milesSinceLastFillup = current.odometerReading - previous.odometerReading;
-  const daysSinceLastFillup = daysBetween(current.date, previous.date);
+  const daysSinceLastFillup = daysBetween(previous.date, current.date);
 
   // Partial fill — record miles/days but skip MPG and costPerMile (Req 3.4)
   if (current.isPartialFill) {

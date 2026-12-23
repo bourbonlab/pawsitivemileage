@@ -12,8 +12,9 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SaveError } from '@/components/SaveError';
+import { VehicleFields, readVehicleFields } from '@/components/VehicleFields';
 import { VehicleCard } from '@/components/VehicleCard';
 import { SharedGarageSection } from '@/components/SharedGarageSection';
 import { useVehicles, useCreateVehicle } from '@/api/vehicles';
@@ -190,22 +191,12 @@ function AddVehicleDialog({ onClose }: { onClose: () => void }) {
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const fd = new FormData(e.currentTarget);
-
-    const nickname = (fd.get('nickname') as string).trim();
-    const make = (fd.get('make') as string).trim();
-    const model = (fd.get('model') as string).trim();
-    const yearStr = (fd.get('year') as string).trim();
-    const vin = (fd.get('vin') as string).trim();
-    const licensePlate = (fd.get('licensePlate') as string).trim();
-
-    if (!nickname || !make || !model || !yearStr) return;
+    const fields = readVehicleFields(e.currentTarget);
+    if (!fields) return;
 
     setIsSaving(true);
     try {
-      const vehicle = await createVehicle.mutateAsync(
-        { nickname, make, model, year: Number(yearStr), ...(vin && { vin }), ...(licensePlate && { licensePlate }) },
-      );
+      const vehicle = await createVehicle.mutateAsync(fields);
 
       // If a photo was selected, upload it and update the vehicle
       if (pendingFile && vehicle.vehicleId) {
@@ -228,14 +219,14 @@ function AddVehicleDialog({ onClose }: { onClose: () => void }) {
 
       onClose();
     } catch {
-      // createVehicle error is handled by TanStack Query
+      // Shown below the form (createVehicle.error)
     } finally {
       setIsSaving(false);
     }
   }
 
   return (
-    <DialogContent className="sm:max-w-md">
+    <DialogContent className="sm:max-w-md max-h-[85vh] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>Add Vehicle</DialogTitle>
         <DialogDescription>
@@ -287,39 +278,10 @@ function AddVehicleDialog({ onClose }: { onClose: () => void }) {
           )}
         </div>
 
-        <div className="grid gap-1.5">
-          <Label htmlFor="nickname">Nickname</Label>
-          <Input id="nickname" name="nickname" placeholder="e.g. Daily Driver" required />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="make">Make</Label>
-          <Input id="make" name="make" placeholder="e.g. Toyota" required />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="model">Model</Label>
-          <Input id="model" name="model" placeholder="e.g. Camry" required />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="year">Year</Label>
-          <Input
-            id="year"
-            name="year"
-            type="number"
-            min={1900}
-            max={new Date().getFullYear() + 2}
-            placeholder="e.g. 2024"
-            required
-          />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="vin">VIN</Label>
-          <Input id="vin" name="vin" maxLength={17} placeholder="e.g. 1HGBH41JXMN109186" />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="licensePlate">License Plate</Label>
-          <Input id="licensePlate" name="licensePlate" maxLength={20} placeholder="e.g. ABC-1234" />
-        </div>
+        <VehicleFields id="add-vehicle" />
       </form>
+
+      <SaveError error={createVehicle.error} />
 
       <DialogFooter>
         <Button

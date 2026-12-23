@@ -1,10 +1,7 @@
-import { GetCommand } from '@aws-sdk/lib-dynamodb';
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import type { ImportResult } from '@pawsitivemileage/contracts';
 import { ulid } from 'ulid';
-import { getUserEmail, getSharedPermission } from '../lib/authSharing.js';
 import { parseFuelupsCsv, parseMaintenanceCsv, type ParseResult } from '../lib/csv-parser.js';
-import { getDocClient, getTableName } from '../lib/dynamo.js';
 import { Failure } from '../lib/failure.js';
 import { fillups } from '../lib/records/fillups.js';
 import { maintenanceRecords } from '../lib/records/maintenance.js';
@@ -12,6 +9,7 @@ import type { VehicleRef } from '../lib/records/store.js';
 import { success } from '../lib/response.js';
 import { isOwnCsvImportKey } from '../lib/s3.js';
 import { serve, type ApiRequest } from '../lib/serve.js';
+import { requireVehicle } from '../lib/vehicleAccess.js';
 
 export const handler = serve('importData', { importCsv, recalculateMetrics });
 
@@ -19,31 +17,6 @@ let s3Client: S3Client | null = null;
 function getS3Client(): S3Client {
   if (!s3Client) s3Client = new S3Client({});
   return s3Client;
-}
-
-async function verifyVehicleOwnership(userId: string, vehicleId: string): Promise<boolean> {
-  const docClient = getDocClient();
-  const tableName = getTableName('VEHICLES_TABLE');
-
-  const result = await docClient.send(new GetCommand({
-    TableName: tableName,
-    Key: { userId, vehicleId },
-    ProjectionExpression: 'vehicleId',
-  }));
-
-  return !!result.Item;
-}
-
-/**
- * Only the owner and 'full' shares may import and recalculate. Imported records belong to the
- * vehicle owner, even when a shared user runs the import.
- */
-async function requireFullAccess(userId: string, vehicleId: string): Promise<VehicleRef> {
-  if (await verifyVehicleOwnership(userId, vehicleId)) return { vehicleId, ownerUserId: userId };
-  const email = await getUserEmail(userId);
-  const shared = email ? await getSharedPermission(email, vehicleId) : null;
-  if (shared?.permission !== 'full') throw new Failure('NOT_FOUND', 'Vehicle not found');
-  return { vehicleId, ownerUserId: shared.ownerUserId };
 }
 
 /** Same limit as uploads (PresignRequest.fileSize), checked again here before reading the file */
@@ -76,7 +49,7 @@ async function downloadCsv(key: string): Promise<string> {
  * duplicate filtering, because several entries a day are allowed.
  */
 async function importCsv({ params, body, userId, requestId, log }: ApiRequest<'importCsv'>) {
-  const vehicle = await requireFullAccess(userId, params.vehicleId);
+  const vehicle = await requireVehicle(userId, params.vehicleId, 'import');
   if (params.type !== 'fuelups' && params.type !== 'maintenance') {
     throw new Failure('VALIDATION_ERROR', "Import type must be 'fuelups' or 'maintenance'");
   }
@@ -142,7 +115,7 @@ const importResult = (parsed: ParseResult<unknown>, { stored, errors }: { stored
 
 /** POST …/recalculate — recalculate every fill-up's metrics and remove stale copies */
 async function recalculateMetrics({ params, userId, requestId, log }: ApiRequest<'recalculateMetrics'>) {
-  const vehicle = await requireFullAccess(userId, params.vehicleId);
+  const vehicle = await requireVehicle(userId, params.vehicleId, 'import');
   const recalculatedCount = await fillups.recalculate(vehicle);
   log.info(`Recalculate complete: ${recalculatedCount} fillups recalculated`);
   return success({ recalculatedCount }, requestId);
