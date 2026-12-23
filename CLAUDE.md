@@ -54,7 +54,7 @@ npm run audit                         # npm audit --audit-level=high
   - lint must be clean
   - tests covering the change must pass
   - include related doc updates in the same commit
-- The repo is on GitHub: `https://github.com/bourbonlab/pawsitivemileage` (public). Use the `gh` CLI:
+- The repo is on GitHub: `https://github.com/krhanrahan/pawsitivemileage` (public). Use the `gh` CLI:
   ```bash
   git push -u origin feat/short-description
   gh pr create --title "feat: description" --head feat/short-description --base main
@@ -62,6 +62,8 @@ npm run audit                         # npm audit --audit-level=high
   git checkout main && git pull origin main
   ```
 - History before the move (PRs #1–#27, closed issues) stays on the old Gitea repo, `https://gitea.bourbonlab.net/bourbonlab/PawsitiveMileage`. `#N` references in older commit messages point there, not at GitHub. Commit SHAs differ from Gitea's, because the repo was converted from SHA-256 to SHA-1 for GitHub.
+- The repo moved from the `bourbonlab` GitHub account to `krhanrahan` in December 2026. Never create a repo named `bourbonlab/pawsitivemileage`: it would end GitHub's redirects.
+- Dependency updates come from Renovate as weekly grouped PRs ([docs/ci-cd.md#dependency-updates](docs/ci-cd.md#dependency-updates)). Don't bump packages by hand unless asked.
 
 ## Keep docs in sync
 

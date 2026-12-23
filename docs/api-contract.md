@@ -3,7 +3,7 @@
 One API contract is shared by the web app, the `pm` command line and the Android app. It defines every `/v1` endpoint's request and response, and everything else is derived from it: the API's request validation, the OpenAPI document, the TypeScript SDK and the Android app's Kotlin client. Last updated 2026-10-22.
 
 - **Every endpoint, parameter and schema:** [api-reference.md](api-reference.md), generated from the OpenAPI document.
-- **Interactive:** [Redoc](https://redocly.github.io/redoc/?url=https://raw.githubusercontent.com/bourbonlab/pawsitivemileage/main/packages/contracts/openapi.json) · [Swagger UI](https://petstore.swagger.io/?url=https://raw.githubusercontent.com/bourbonlab/pawsitivemileage/main/packages/contracts/openapi.json), both loading the `openapi.json` on `main`.
+- **Interactive:** [Redoc](https://redocly.github.io/redoc/?url=https://raw.githubusercontent.com/krhanrahan/pawsitivemileage/main/packages/contracts/openapi.json) · [Swagger UI](https://petstore.swagger.io/?url=https://raw.githubusercontent.com/krhanrahan/pawsitivemileage/main/packages/contracts/openapi.json), both loading the `openapi.json` on `main`.
 - **Machine-readable:** [`packages/contracts/openapi.json`](../packages/contracts/openapi.json) (OpenAPI 3.1).
 
 ## Architecture

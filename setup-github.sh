@@ -17,7 +17,7 @@ set -euo pipefail
 # Requires: gh (authenticated, repo admin), aws (credentials for the target account), jq.
 ###############################################################################
 
-REPO="${GITHUB_REPO:-bourbonlab/pawsitivemileage}"
+REPO="${GITHUB_REPO:-krhanrahan/pawsitivemileage}"
 ENVIRONMENTS=(staging production)
 ACCESS_STACK=PawsitiveMileage-GitHubAccess
 

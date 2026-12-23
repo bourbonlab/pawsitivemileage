@@ -15,7 +15,7 @@ const outPath = fileURLToPath(new URL('../api-reference.md', import.meta.url));
 const spec = JSON.parse(readFileSync(specPath, 'utf8'));
 const schemas = spec.components.schemas;
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'];
-const RAW_SPEC = 'https://raw.githubusercontent.com/bourbonlab/pawsitivemileage/main/packages/contracts/openapi.json';
+const RAW_SPEC = 'https://raw.githubusercontent.com/krhanrahan/pawsitivemileage/main/packages/contracts/openapi.json';
 
 // GitHub's heading anchors: lowercase, punctuation dropped, spaces to hyphens, repeats suffixed -1, -2, …
 const seen = new Map();

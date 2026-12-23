@@ -1,0 +1,37 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":semanticCommits",
+    "helpers:pinGitHubActionDigests",
+    "customManagers:githubActionsVersions"
+  ],
+  "description": "Weekly grouped updates: every merge to main is a release and needs a production approval, so keep PRs few. See docs/ci-cd.md#dependency-updates",
+  "schedule": ["* 0-11 * * 1"],
+  "minimumReleaseAge": "7 days",
+  "internalChecksFilter": "strict",
+  "rangeStrategy": "bump",
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": { "labels": ["security"] },
+  "labels": ["dependencies"],
+  "packageRules": [
+    {
+      "description": "npm packages and GitHub Actions: one PR for everything that isn't a major",
+      "matchManagers": ["npm", "github-actions", "custom.regex"],
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest", "pinDigest"],
+      "groupName": "non-major dependencies"
+    },
+    {
+      "description": "Android: Gradle, AGP, Kotlin, KSP and Compose have to move together",
+      "matchManagers": ["gradle", "gradle-wrapper"],
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "groupName": "android dependencies"
+    },
+    {
+      "description": "Node major follows the Lambda runtime (api build target, infra); start it from the dashboard",
+      "matchManagers": ["nvm"],
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    }
+  ]
+}
