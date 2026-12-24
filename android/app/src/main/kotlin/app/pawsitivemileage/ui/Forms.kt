@@ -64,6 +64,15 @@ data class FillupForm(
         )
     }
 
+    /** "$3.323/gal · 310 mi · 25.0 mpg · $0.13/mi" as far as the fields allow, counted from `history`; null until there's enough */
+    fun preview(history: List<Fillup>): String? {
+        val v = validate().getOrNull() ?: return null
+        val m = previewMetrics(v.date, v.cost, v.gallons, v.odometer, partial, history) ?: return null
+        return listOfNotNull(
+            Format.price(m.pricePerGallon), m.miles?.let(Format::miles), m.mpg?.let(Format::mpg), m.costPerMile?.let { "${Format.money(it)}/mi" },
+        ).joinToString(" · ")
+    }
+
     companion object {
         fun of(f: Fillup) = FillupForm(
             date = f.date, gallons = shown(f.gallonsAdded), cost = "%.2f".format(Locale.US, f.currencySpent), odometer = shown(f.odometerReading),

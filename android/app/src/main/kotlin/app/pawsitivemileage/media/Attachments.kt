@@ -79,6 +79,19 @@ class Attachments(private val context: Context) {
         Attachment(out.absolutePath, type, "$baseName.${out.extension}")
     }
 
+    /** A CSV to import, copied as it is. Its name decides, because phones report CSV files under several types. */
+    suspend fun importCsv(uri: Uri): Attachment = withContext(Dispatchers.IO) {
+        val name = displayName(uri) ?: "import.csv"
+        if (!name.endsWith(".csv", ignoreCase = true)) throw IllegalArgumentException("Choose a CSV file")
+        val out = File(dir, "${UUID.randomUUID()}.csv")
+        context.contentResolver.openInputStream(uri)!!.use { input -> out.outputStream().use { input.copyTo(it) } }
+        if (out.length() > MAX_UPLOAD_BYTES) {
+            out.delete()
+            throw IllegalArgumentException("That file is over 10 MB")
+        }
+        Attachment(out.absolutePath, "text/csv", name)
+    }
+
     private fun decode(uri: Uri): Bitmap =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->

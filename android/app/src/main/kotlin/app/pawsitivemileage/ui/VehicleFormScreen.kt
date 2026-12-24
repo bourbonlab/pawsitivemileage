@@ -51,6 +51,7 @@ fun VehicleFormScreen(vehicleId: String?, vehicles: Vehicles, attachments: Attac
     var current by remember { mutableStateOf<Vehicle?>(null) }
     var form by remember { mutableStateOf(VehicleForm()) }
     var photo by remember { mutableStateOf<Attachment?>(null) }
+    var removePhoto by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(vehicleId != null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -78,7 +79,7 @@ fun VehicleFormScreen(vehicleId: String?, vehicles: Vehicles, attachments: Attac
             var saved = if (existing == null) {
                 vehicles.create(form.toCreate().getOrElse { throw IllegalArgumentException(it.message) })
             } else {
-                vehicles.update(existing, form.toUpdate(existing.photoKey).getOrElse { throw IllegalArgumentException(it.message) })
+                vehicles.update(existing, form.toUpdate(existing.photoKey.takeUnless { removePhoto }).getOrElse { throw IllegalArgumentException(it.message) })
             }
             photo?.let { saved = vehicles.setPhoto(saved, it); File(it.path).delete() }
             current = saved
@@ -124,12 +125,13 @@ fun VehicleFormScreen(vehicleId: String?, vehicles: Vehicles, attachments: Attac
             Field(form.fuelType, { form = form.copy(fuelType = it) }, "Fuel type")
             HorizontalDivider()
             Text("Photo", style = MaterialTheme.typography.titleSmall)
-            val shown: Any? = photo?.path?.let(::File) ?: current?.photoUrl
+            val shown: Any? = photo?.path?.let(::File) ?: current?.photoUrl.takeUnless { removePhoto }
             if (shown != null) AsyncImage(shown, "Vehicle photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(180.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
                     picker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }) { Text(if (shown != null) "Change photo" else "Add photo") }
+                if (shown != null) TextButton(onClick = { photo?.let { File(it.path).delete() }; photo = null; removePhoto = true }) { Text("Remove") }
             }
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(onClick = { save() }, enabled = !saving, modifier = Modifier.fillMaxWidth()) { Text(if (saving) "Saving…" else "Save") }

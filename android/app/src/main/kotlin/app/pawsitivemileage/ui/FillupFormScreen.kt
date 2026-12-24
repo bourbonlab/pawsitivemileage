@@ -107,6 +107,9 @@ fun FillupFormScreen(
             Field(form.gallons, { form = form.copy(gallons = it) }, "Gallons", DecimalKeyboard)
             Field(form.cost, { form = form.copy(cost = it) }, "Total cost", DecimalKeyboard)
             Field(form.odometer, { form = form.copy(odometer = it) }, "Odometer", DecimalKeyboard)
+            form.preview(records.loadedFillups(vehicleId).orEmpty().filter { it.fillupId != fillupId })?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(form.partial, { form = form.copy(partial = it) })
                 Text("Partial fill (tank not full)")
@@ -132,7 +135,7 @@ fun FillupFormScreen(
     if (confirmDelete && current != null) {
         ConfirmDialog(
             title = "Delete this fill-up?",
-            text = "${current.date} · ${Format.gallons(current.gallonsAdded)} · ${Format.money(current.currencySpent)}. Metrics for later fill-ups are recalculated.",
+            text = "${Format.day(current.date)} · ${Format.gallons(current.gallonsAdded)} · ${Format.money(current.currencySpent)}. Metrics for later fill-ups are recalculated.",
             confirm = "Delete",
             onConfirm = {
                 confirmDelete = false

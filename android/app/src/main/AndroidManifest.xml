@@ -37,7 +37,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- Lets the camera write receipt photos into the app's cache (Attachments.newCameraUri) -->
+        <!-- Lets the camera write photos into the app's cache (Attachments.newCameraUri), and other apps read a file being shared (Outbox) -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

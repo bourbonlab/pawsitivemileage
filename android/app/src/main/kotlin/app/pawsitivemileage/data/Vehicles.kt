@@ -24,11 +24,15 @@ data class GarageVehicle(
     val permission: String? = null,
     val isArchived: Boolean = false,
     val photoUrl: String? = null,
+    /** "VIN … · Plate …" on your own vehicles, when they're filled in */
+    val identifiers: String? = null,
 ) {
     val isOwner get() = permission == null
     /** Fill-ups: owners and fuel/full shares ("maintenance" is legacy and behaves like fuel) */
     val canEditFuel get() = isOwner || permission in setOf("fuel", "maintenance", "full")
     val canEditMaintenance get() = canEditFuel
+    /** CSV import and recalculating metrics */
+    val canImport get() = isOwner || permission == "full"
 }
 
 /**
@@ -40,7 +44,7 @@ class Vehicles(private val api: () -> ApiClient, private val uploader: Uploader,
         val fetch: suspend () -> List<GarageVehicle> = {
             val owned = call { api().vehicles.listVehicles(VehiclesApi.StatusListVehicles.ALL) }.`data`
             val shared = call { api().sharing.listSharedVehicles() }.`data`
-            owned.map { GarageVehicle(it.vehicleId, it.nickname, describe(it.year, it.make, it.model), isArchived = it.isArchived, photoUrl = it.photoUrl) } +
+            owned.map { GarageVehicle(it.vehicleId, it.nickname, describe(it.year, it.make, it.model), isArchived = it.isArchived, photoUrl = it.photoUrl, identifiers = identifiers(it)) } +
                 shared.map { s ->
                     GarageVehicle(s.vehicle.vehicleId, s.vehicle.nickname, describe(s.vehicle.year, s.vehicle.make, s.vehicle.model), s.ownerDisplayName, s.permission.value, photoUrl = s.vehicle.photoUrl)
                 }
@@ -66,6 +70,10 @@ class Vehicles(private val api: () -> ApiClient, private val uploader: Uploader,
     }
 
     companion object {
+        fun identifiers(v: Vehicle): String? =
+            listOfNotNull(v.vin?.ifBlank { null }?.let { "VIN $it" }, v.licensePlate?.ifBlank { null }?.let { "Plate $it" })
+                .joinToString(" · ").ifEmpty { null }
+
         fun describe(year: Int, make: String, model: String) = "$year $make $model"
 
         /** An update that keeps every field as it is (the base for edits, since nulls clear fields) */
