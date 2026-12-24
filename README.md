@@ -544,7 +544,7 @@ GitHub Actions and local deploys both run `deploy.sh`:
 8. CDK deploy all stacks (if environment flag provided; `--require-approval never`, so IAM changes are reviewed in PRs). Unchanged stacks are skipped, and independent stacks deploy in parallel
 9. Fetch Cognito outputs from the Auth stack
 10. Build frontend with `VITE_*` env vars baked in, and write the release version to `web/dist/version.json`
-11. Upload only the files that differ from the frontend bucket (by MD5), `index.html` last. A build with an Android APK (production in CI) uploads it under `downloads/` before `downloads/android.json`; a build without one leaves the published APK in place
+11. Upload only the files that differ from the frontend bucket (by MD5), `index.html` last. Files of earlier releases stay under `assets/` for tabs that are still open. A build with an Android APK (production in CI) uploads it under `downloads/` before `downloads/android.json`; a build without one leaves the published APK in place
 12. Purge CloudFront and Cloudflare only if something changed: everything if `index.html` changed, else just the changed fixed-name files
 
 See [What a deploy changes](docs/ci-cd.md#what-a-deploy-changes).

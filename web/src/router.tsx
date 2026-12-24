@@ -1,27 +1,30 @@
-import { lazy, Suspense } from 'react';
-import { createBrowserRouter, Navigate } from 'react-router';
+import { Suspense } from 'react';
+import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
 import { ProtectedRoute } from './auth/ProtectedRoute';
 import { AdminRoute } from './auth/AdminRoute';
 import { Layout } from './components/Layout';
+import { lazyPage } from './lib/lazyPage';
 
 // Eager-load the login page (first thing users see)
 import LoginPage from './pages/LoginPage';
+// ...and the error page, which has to work when nothing else loads
+import ErrorPage from './pages/ErrorPage';
 
 // Lazy-load everything else
-const GaragePage = lazy(() => import('./pages/GaragePage'));
-const VehicleDetailPage = lazy(() => import('./pages/VehicleDetailPage'));
-const AddFillupPage = lazy(() => import('./pages/AddFillupPage'));
-const AddMaintenancePage = lazy(() => import('./pages/AddMaintenancePage'));
-const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'));
-const ExportPage = lazy(() => import('./pages/ExportPage'));
-const AccountPage = lazy(() => import('./pages/AccountPage'));
-const AdminUsersPage = lazy(() => import('./pages/AdminUsersPage'));
-const AdminSchemasPage = lazy(() => import('./pages/AdminSchemasPage'));
-const AdminStatsPage = lazy(() => import('./pages/AdminStatsPage'));
-const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage'));
-const DeleteAccountInfoPage = lazy(() => import('./pages/DeleteAccountInfoPage'));
-const TermsOfServicePage = lazy(() => import('./pages/TermsOfServicePage'));
-const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
+const GaragePage = lazyPage(() => import('./pages/GaragePage'));
+const VehicleDetailPage = lazyPage(() => import('./pages/VehicleDetailPage'));
+const AddFillupPage = lazyPage(() => import('./pages/AddFillupPage'));
+const AddMaintenancePage = lazyPage(() => import('./pages/AddMaintenancePage'));
+const AnalyticsPage = lazyPage(() => import('./pages/AnalyticsPage'));
+const ExportPage = lazyPage(() => import('./pages/ExportPage'));
+const AccountPage = lazyPage(() => import('./pages/AccountPage'));
+const AdminUsersPage = lazyPage(() => import('./pages/AdminUsersPage'));
+const AdminSchemasPage = lazyPage(() => import('./pages/AdminSchemasPage'));
+const AdminStatsPage = lazyPage(() => import('./pages/AdminStatsPage'));
+const PrivacyPolicyPage = lazyPage(() => import('./pages/PrivacyPolicyPage'));
+const DeleteAccountInfoPage = lazyPage(() => import('./pages/DeleteAccountInfoPage'));
+const TermsOfServicePage = lazyPage(() => import('./pages/TermsOfServicePage'));
+const NotFoundPage = lazyPage(() => import('./pages/NotFoundPage'));
 
 function SuspenseLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -47,7 +50,7 @@ function AdminLayout({ children }: { children: React.ReactNode }) {
   );
 }
 
-export const router = createBrowserRouter([
+const routes: RouteObject[] = [
   {
     path: '/',
     element: <Navigate to="/garage" replace />,
@@ -133,4 +136,6 @@ export const router = createBrowserRouter([
       </Suspense>
     ),
   },
-]);
+];
+
+export const router = createBrowserRouter([{ errorElement: <ErrorPage />, children: routes }]);

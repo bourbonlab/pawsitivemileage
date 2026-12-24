@@ -487,17 +487,18 @@ while IFS= read -r -d '' file; do
   fi
   unset "REMOTE_ETAGS[$key]"
 done < <(find web/dist -type f -print0 | sort -z)
-REMOVED_KEYS=("${!REMOTE_ETAGS[@]}")
 
-# The Android APK (downloads/) is built only by production deploys in CI. A build without one
-# (a local deploy, or staging) leaves the published APK where it is instead of deleting it.
-if [[ ! -f web/dist/downloads/android.json ]]; then
-  KEPT_KEYS=()
-  for key in "${REMOVED_KEYS[@]}"; do
-    [[ "$key" == downloads/* ]] || KEPT_KEYS+=("$key")
-  done
-  REMOVED_KEYS=("${KEPT_KEYS[@]}")
-fi
+# Two kinds of files stay in the bucket when the build doesn't have them:
+# - assets/: tabs opened before this deploy still load their pages from the earlier release's files.
+#   The names are content hashes, so old and new files never clash.
+# - downloads/ when the build has no Android APK, which only production deploys in CI build. A local
+#   or staging deploy leaves the published APK where it is.
+REMOVED_KEYS=()
+for key in "${!REMOTE_ETAGS[@]}"; do
+  [[ "$key" == assets/* ]] && continue
+  [[ "$key" == downloads/* && ! -f web/dist/downloads/android.json ]] && continue
+  REMOVED_KEYS+=("$key")
+done
 
 if [[ ${#CHANGED_KEYS[@]} -eq 0 && ${#REMOVED_KEYS[@]} -eq 0 ]]; then
   ok "Frontend unchanged — nothing uploaded, caches left as they are"

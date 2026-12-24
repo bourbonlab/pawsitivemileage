@@ -27,10 +27,11 @@ Pull requests are tested automatically. Every push to `main` deploys staging, th
 | Part | How it decides | Unchanged | Changed |
 |---|---|---|---|
 | CDK stacks | CDK compares each synthesized template and its assets (Lambda bundles) with the deployed stack | Skipped (`no changes`), about a second each | Updated; stacks without a dependency between them deploy in parallel (`--concurrency 3`) |
-| Frontend files | MD5 of each file in `web/dist/` against the S3 object's ETag | Nothing uploaded, no cache purge | Only changed files are uploaded, `index.html` last; removed files are deleted after it |
+| Frontend files | MD5 of each file in `web/dist/` against the S3 object's ETag | Nothing uploaded, no cache purge | Only changed files are uploaded, `index.html` last; removed files are deleted after it, except those under `assets/` |
 | Caches | Which files changed | No purge | `index.html` changed: full CloudFront invalidation and Cloudflare purge, because CloudFront serves `index.html` for every app route. Only other fixed-name files changed (e.g. `version.json`): those URLs only. Files under `assets/` have content-hashed names and never need purging |
 
 - **Release version:** the footer reads it from `/version.json` at runtime, so a release that doesn't touch `web/` leaves the JS bundle byte-for-byte unchanged. Its deploy uploads and purges `version.json` only.
+- **Files of earlier releases stay under `assets/`**, a few MB per release at most, so a tab that was open during a deploy can still load its pages. If a page's code can't be loaded anyway, the web app reloads itself once (`web/src/lib/lazyPage.ts`), then shows an error page with a Reload button.
 - **CDK version reporting is off** (`"versionReporting": false` in `infra/cdk.json`). It would record the exact Node.js version of the synth in every template, so every stack would redeploy whenever the runner's Node patch version changed.
 - **Deterministic builds** are what make this work: esbuild (Lambda bundles) and Vite (frontend) produce identical bytes from identical inputs. Something that embeds a timestamp or build ID in either would make every deploy look like a change.
 - **`--clear-cache`** purges everything, without building or deploying.
