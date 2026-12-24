@@ -6,7 +6,7 @@ Serverless vehicle fuel and maintenance tracker. npm-workspaces monorepo:
 - `infra/`: AWS CDK
 - `cli/`: admin tooling
 - `pm/`: `pm`, the user-facing command line on the SDK (PKCE sign-in, fill-ups, maintenance, exports)
-- `android/`: Android app (Kotlin, Compose, Gradle). Its API client is generated from `packages/contracts/openapi.json` at build time, so contract changes reach it with the next build. Needs JDK 17 + Android SDK 37.2 ([android/README.md](android/README.md)); it's built by the Android workflow, not `npm test`. It's on Google Play (bundles are built locally and uploaded by hand); production deploys also build, sign and publish the APK on the site (footer phone icon; docs/ci-cd.md). Test on the **staging** flavor only: never write test data to production.
+- `android/`: Android app (Kotlin, Compose, Gradle). Its API client is generated from `packages/contracts/openapi.json` at build time, so contract changes reach it with the next build. Needs JDK 17 + Android SDK 37.2 ([android/README.md](android/README.md)); it's built by the Android workflow, not `npm test`. On Google Play it's in testing, open to invited testers only (bundles are built locally and uploaded by hand), so the site's APK is how everyone else installs it: production deploys build, sign and publish it (footer phone icon; docs/ci-cd.md). Test on the **staging** flavor only: never write test data to production.
 - `packages/sdk/`: typed TypeScript client built from the contract: `createClient({ baseUrl, getToken })`, one method per operation
 - `packages/contracts/`: the API contract (zod schemas + route table), the single source of truth for requests and responses. See [docs/api-contract.md](docs/api-contract.md). When you change an endpoint:
   - update its contract

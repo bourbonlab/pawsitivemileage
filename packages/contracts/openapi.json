@@ -1643,7 +1643,7 @@
       },
       "delete": {
         "operationId": "deleteFillup",
-        "summary": "Delete a fill-up",
+        "summary": "Delete a fill-up and its files",
         "tags": [
           "Fill-ups"
         ],
@@ -2016,7 +2016,7 @@
       },
       "delete": {
         "operationId": "deleteMaintenance",
-        "summary": "Delete a maintenance record",
+        "summary": "Delete a maintenance record and its files",
         "tags": [
           "Maintenance"
         ],

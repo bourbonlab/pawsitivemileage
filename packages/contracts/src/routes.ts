@@ -124,7 +124,7 @@ export const routes = {
   }),
   deleteFillup: defineRoute({
     method: 'DELETE', path: '/v1/vehicles/{vehicleId}/fillups/{fillupId}', tag: 'Fill-ups', status: 200, params: FillupParams,
-    response: Deleted, summary: 'Delete a fill-up',
+    response: Deleted, summary: 'Delete a fill-up and its files',
   }),
 
   // ── Maintenance ──
@@ -144,7 +144,7 @@ export const routes = {
   }),
   deleteMaintenance: defineRoute({
     method: 'DELETE', path: '/v1/vehicles/{vehicleId}/maintenance/{recordId}', tag: 'Maintenance', status: 200,
-    params: RecordParams, response: Deleted, summary: 'Delete a maintenance record',
+    params: RecordParams, response: Deleted, summary: 'Delete a maintenance record and its files',
   }),
   listReminders: defineRoute({
     method: 'GET', path: '/v1/vehicles/{vehicleId}/maintenance/reminders', tag: 'Maintenance', status: 200,
