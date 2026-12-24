@@ -113,7 +113,7 @@ fun ImportScreen(vehicle: GarageVehicle, transfers: Transfers, attachments: Atta
         problem?.let { ErrorText(it) }
         Panel {
             Text("Import from Fuelly", style = MaterialTheme.typography.titleSmall)
-            Text("Add your history from a CSV file exported from Fuelly. Entries you already have are skipped.", style = MaterialTheme.typography.bodyMedium)
+            Text("Add your history from a CSV file exported from Fuelly. Import each file once: importing it again adds its entries again.", style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Choice(type, ImportType.entries, { it.label }, enabled = !busy) { type = it }
                 // Phones report CSV files under several types, so any file can be chosen
@@ -132,7 +132,7 @@ fun ImportScreen(vehicle: GarageVehicle, transfers: Transfers, attachments: Atta
             result?.let { r ->
                 HorizontalDivider()
                 Text("${r.imported} of ${r.totalRows} rows imported", style = MaterialTheme.typography.titleSmall)
-                Text("Skipped: ${r.skipped} · Duplicates: ${r.duplicates}", style = MaterialTheme.typography.bodyMedium)
+                Text("Skipped: ${r.skipped}", style = MaterialTheme.typography.bodyMedium)
                 r.errors.take(10).forEach { ErrorText(it) }
                 if (r.errors.size > 10) ErrorText("…and ${r.errors.size - 10} more")
             }
