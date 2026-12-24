@@ -824,7 +824,7 @@ Each API route group maps to a dedicated Lambda function (13 in all). All functi
 - **`auth.ts`** — `getUserId()` extracts the Cognito `sub` from the JWT authorizer event; `getIdentity()` adds email and name, from `/oauth2/userInfo` for access tokens
 - **`vehicleAccess.ts`** — `requireVehicle(userId, vehicleId, action)`: the one place that decides who may do what with a vehicle (`read`, `edit-records`, `import`, `manage`). Returns the vehicle and its owner, or fails with 404 (no access at all) or 403 (a share that doesn't allow it)
 - **`response.ts`** — `success(data, requestId)` and `error(code, message, requestId)` response builders. `success()` strips DynamoDB keys and adds absolute `photoUrl`/`receiptPhotoUrl`/`receiptPhotoUrls` next to the photo keys
-- **`receipts.ts`** — the files on a fill-up or maintenance record: works out a record's list from a request (`receiptPhotoKeys`, `addReceiptPhotoKeys`, or `receiptPhotoKey` from clients that handle one file), checks the keys, and deletes files taken off a record
+- **`receipts.ts`** — the files on a fill-up or maintenance record: works out a record's list from a request (`receiptPhotoKeys`, `addReceiptPhotoKeys`, or `receiptPhotoKey` from clients that handle one file), checks the keys, and deletes files taken off a record or left by a deleted one
 - **`reportPdf.ts`** — `renderReport()` draws the one-page PDF report (pdf-lib)
 - **`idempotency.ts`** — `withIdempotency()`: `Idempotency-Key` handling for creates
 - **`concurrency.ts`** — `If-Match` parsing, and its check for vehicles
@@ -905,7 +905,7 @@ cd android && ./gradlew :app:assembleStagingDebug :app:testStagingDebugUnitTest
 ```
 
 - **CI:** the **Android** workflow builds, lints and tests it on every PR and push that touches `android/` (other than Markdown) or `openapi.json`.
-- **Distribution:** the app is on Google Play. Every production deploy also builds the production APK, signs it with the upload key (production environment secrets), and publishes it at `https://pawsitivemileage.app/downloads/`, linked by the phone icon next to the version in the site footer. Android changes therefore go through the normal deploy ([docs/ci-cd.md](docs/ci-cd.md)).
+- **Distribution:** anyone can install the app from the site; on Google Play it's in testing, open to invited testers only. Every production deploy builds the production APK, signs it with the upload key (production environment secrets), and publishes it at `https://pawsitivemileage.app/downloads/`, linked by the phone icon next to the version in the site footer. Android changes therefore go through the normal deploy ([docs/ci-cd.md](docs/ci-cd.md)).
 - **Google Play:** releases are signed bundles (`.aab`), built locally and uploaded by hand ([android/README.md](android/README.md#google-play)).
 - **Testing:** use the `staging` flavor. Never write test data to production.
 

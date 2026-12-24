@@ -133,7 +133,8 @@ fun MaintenanceFormScreen(
     if (confirmDelete && current != null) {
         ConfirmDialog(
             title = "Delete this record?",
-            text = "${current.schemaName ?: current.customTypeName ?: "Maintenance"} on ${Format.day(current.datePerformed)} · ${Format.money(current.cost)}",
+            text = "${current.schemaName ?: current.customTypeName ?: "Maintenance"} on ${Format.day(current.datePerformed)} · ${Format.money(current.cost)}." +
+                if (current.files().isNotEmpty()) " Its files are deleted too." else "",
             confirm = "Delete",
             onConfirm = {
                 confirmDelete = false

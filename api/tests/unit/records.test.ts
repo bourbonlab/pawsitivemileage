@@ -10,12 +10,17 @@ import { OWNER, VEHICLE, fillup, id, maintenance, request, vehicle, type Handler
 const db = new FakeDynamo();
 const deletedFiles: string[] = [];
 let csv = '';
+/** S3 refuses to delete this one */
+let failingFile: string | undefined;
 vi.mock('../../src/lib/dynamo', () => ({ getDocClient: () => db, getTableName: (n: string) => n }));
 vi.mock('@aws-sdk/client-s3', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@aws-sdk/client-s3')>()),
   S3Client: class {
     async send(cmd: { constructor: { name: string }; input: { Key: string } }) {
-      if (cmd.constructor.name === 'DeleteObjectCommand') deletedFiles.push(cmd.input.Key);
+      if (cmd.constructor.name === 'DeleteObjectCommand') {
+        if (cmd.input.Key === failingFile) throw new Error('simulated S3 failure');
+        deletedFiles.push(cmd.input.Key);
+      }
       return { ContentLength: csv.length, Body: { transformToString: async () => csv } };
     }
   },
@@ -32,6 +37,7 @@ const list = (query?: Record<string, string>) => request(fillups, 'GET', at('/fi
 const add = (body: object, options: RequestOptions = {}) => request(fillups, 'POST', at('/fillups'), { ...options, body: { currencySpent: 40, gallonsAdded: 10, ...body } });
 const edit = (n: number, body: object, headers = {}) => request(fillups, 'PUT', at(`/fillups/${id(n)}`), { params: { fillupId: id(n) }, body, headers });
 const remove = (n: number) => request(fillups, 'DELETE', at(`/fillups/${id(n)}`), { params: { fillupId: id(n) } });
+const removeService = (n: number) => request(services, 'DELETE', at(`/maintenance/${id(n)}`), { params: { recordId: id(n) } });
 const editService = (n: number, body: object, headers = {}) => request(services, 'PUT', at(`/maintenance/${id(n)}`), { params: { recordId: id(n) }, body, headers });
 
 const stored = (n: number) => [...db.items('FILLUPS_TABLE'), ...db.items('MAINTENANCE_TABLE')].filter((r) => (r.fillupId ?? r.recordId) === id(n));
@@ -45,6 +51,7 @@ beforeEach(() => {
   db.reset();
   db.put('VEHICLES_TABLE', vehicle);
   deletedFiles.length = 0;
+  failingFile = undefined;
 });
 
 describe('a write that fails changes nothing', () => {
@@ -76,12 +83,12 @@ describe('a write that fails changes nothing', () => {
 });
 
 describe.each([
-  { kind: 'fill-up', given: (r: object) => db.put('FILLUPS_TABLE', fillup(1, '2026-01-01', 1000, r)), change: edit, create: (body: object) => add({ date: '2026-05-01', odometerReading: 5000, ...body }) },
+  { kind: 'fill-up', given: (r: object) => db.put('FILLUPS_TABLE', fillup(1, '2026-01-01', 1000, r)), change: edit, del: remove, create: (body: object) => add({ date: '2026-05-01', odometerReading: 5000, ...body }) },
   {
-    kind: 'maintenance record', given: (r: object) => db.put('MAINTENANCE_TABLE', maintenance(1, '2026-01-01', r)), change: editService,
+    kind: 'maintenance record', given: (r: object) => db.put('MAINTENANCE_TABLE', maintenance(1, '2026-01-01', r)), change: editService, del: removeService,
     create: (body: object) => request(services, 'POST', at('/maintenance'), { body: { customTypeName: 'Tires', datePerformed: '2026-05-01', odometerAtService: 5000, cost: 1, ...body } }),
   },
-])('files on a $kind', ({ given, change, create }) => {
+])('files on a $kind', ({ given, change, del, create }) => {
   const file = (name: string) => `${OWNER}/${VEHICLE}/receipt-photo/${name}`;
   const [a, b, c] = ['a.jpg', 'b.pdf', 'c.jpg'].map(file);
   const keys = (record: Record<string, unknown>) => [record.receiptPhotoKeys, record.receiptPhotoKey];
@@ -131,6 +138,31 @@ describe.each([
     given({ receiptPhotoKey: a });
     expect(await change(1, { [field]: [`someone/${VEHICLE}/receipt-photo/x.jpg`] })).toMatchObject({ status: 400, error: expect.stringContaining(field) });
     expect(deletedFiles).toEqual([]);
+  });
+
+  it.each([
+    ['a list', { receiptPhotoKey: a, receiptPhotoKeys: [a, b] }, [a, b]],
+    ['a single file', { receiptPhotoKey: 'old/key.jpg' }, ['old/key.jpg']],
+    ['no files', {}, []],
+  ])('deleting a record with %s deletes its files, once the record is gone', async (_what, files, expected) => {
+    given(files);
+    failWrites();
+    expect((await del(1)).status).toBe(500);
+    expect(stored(1)).toHaveLength(1);
+    expect(deletedFiles).toEqual([]);
+
+    db.before = undefined;
+    expect(await del(1)).toMatchObject({ status: 200, data: { deleted: true } });
+    expect(stored(1)).toHaveLength(0);
+    expect([...deletedFiles].sort()).toEqual(expected);
+  });
+
+  it("a delete still succeeds when a file can't be deleted", async () => {
+    given({ receiptPhotoKeys: [a, b] });
+    failingFile = a;
+    expect((await del(1)).status).toBe(200);
+    expect(stored(1)).toHaveLength(0);
+    expect(deletedFiles).toEqual([b]);
   });
 
   it('refuses more than 20 files, also when added one at a time', async () => {

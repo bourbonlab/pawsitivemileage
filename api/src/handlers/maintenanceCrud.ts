@@ -110,7 +110,8 @@ async function editedType(body: ApiRequest<'updateMaintenance'>['body'], existin
 /** DELETE …/maintenance/{recordId} */
 async function deleteMaintenance({ params, userId, requestId, log }: ApiRequest<'deleteMaintenance'>) {
   const vehicle = await requireVehicle(userId, params.vehicleId, 'edit-records');
-  await maintenanceRecords.remove(vehicle, params.recordId);
+  const removed = await maintenanceRecords.remove(vehicle, params.recordId);
+  await deleteDroppedReceipts(removed, {}, log);
   log.info(`Deleted maintenance record ${params.recordId}`);
   return success({ deleted: true }, requestId);
 }

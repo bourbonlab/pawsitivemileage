@@ -275,18 +275,20 @@ export function recordStore<T extends DatedRecord>(kind: RecordKind<T>) {
       return { record: saved(history, id), previous };
     },
 
-    async remove(vehicle: VehicleRef, id: string): Promise<void> {
-      let found = false;
+    /** Delete a record. Returns it as it was. */
+    async remove(vehicle: VehicleRef, id: string): Promise<T> {
+      let removed: T | undefined;
       await transact(vehicle, async (history) => {
-        const after = history.filter((r) => kind.id(r) !== id);
+        const existing = byId(history, id);
         // On a second attempt it may have been deleted by someone else: that's what was asked for
-        if (after.length === history.length) {
-          if (found) return null;
+        if (!existing) {
+          if (removed) return null;
           throw notFound();
         }
-        found = true;
-        return { after };
+        removed = existing;
+        return { after: history.filter((r) => r !== existing) };
       });
+      return removed!;
     },
 
     /**

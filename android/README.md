@@ -1,6 +1,6 @@
 # PawsitiveMileage for Android
 
-Native Android app (Kotlin, Jetpack Compose) for PawsitiveMileage. It talks to the same `/v1` API as the web app and `pm` ([API reference](../docs/api-reference.md)), through a client generated from the API contract. It's on Google Play, and the signed production APK is also published with every production deploy and linked from the footer of https://pawsitivemileage.app.
+Native Android app (Kotlin, Jetpack Compose) for PawsitiveMileage. It talks to the same `/v1` API as the web app and `pm` ([API reference](../docs/api-reference.md)), through a client generated from the API contract. The signed production APK is published with every production deploy and linked from the footer of https://pawsitivemileage.app, for anyone to install. On Google Play the app is in testing, open to invited testers only.
 
 ## What it does
 

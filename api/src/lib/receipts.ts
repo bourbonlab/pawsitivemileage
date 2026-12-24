@@ -47,7 +47,7 @@ function requested({ receiptPhotoKeys, receiptPhotoKey }: Receipts, current: str
   return [...(receiptPhotoKey === null ? [] : [receiptPhotoKey]), ...current.slice(1)];
 }
 
-/** Delete the files an update took off a record. Call it once the record is saved without them. */
+/** Delete the files a change took off a record: all of them when it was deleted (`after` is {}). Call it once that change is saved. */
 export async function deleteDroppedReceipts(before: Receipts, after: Receipts, log: Parameters<typeof deleteReceipt>[1]): Promise<void> {
   const kept = receiptKeys(after);
   await Promise.all(receiptKeys(before).filter((key) => !kept.includes(key)).map((key) => deleteReceipt(key, log)));

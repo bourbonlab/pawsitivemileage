@@ -135,7 +135,8 @@ fun FillupFormScreen(
     if (confirmDelete && current != null) {
         ConfirmDialog(
             title = "Delete this fill-up?",
-            text = "${Format.day(current.date)} · ${Format.gallons(current.gallonsAdded)} · ${Format.money(current.currencySpent)}. Metrics for later fill-ups are recalculated.",
+            text = "${Format.day(current.date)} · ${Format.gallons(current.gallonsAdded)} · ${Format.money(current.currencySpent)}. Metrics for later fill-ups are recalculated." +
+                if (current.files().isNotEmpty()) " Its files are deleted too." else "",
             confirm = "Delete",
             onConfirm = {
                 confirmDelete = false

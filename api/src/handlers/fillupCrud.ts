@@ -94,7 +94,8 @@ async function updateFillup({ event, params, body, userId, requestId, log }: Api
 /** DELETE …/fillups/{fillupId} */
 async function deleteFillup({ params, userId, requestId, log }: ApiRequest<'deleteFillup'>) {
   const vehicle = await requireVehicle(userId, params.vehicleId, 'edit-records');
-  await fillups.remove(vehicle, params.fillupId);
+  const removed = await fillups.remove(vehicle, params.fillupId);
+  await deleteDroppedReceipts(removed, {}, log);
   log.info(`Deleted fillup ${params.fillupId}`);
   return success({ deleted: true }, requestId);
 }

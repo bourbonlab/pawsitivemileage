@@ -42,12 +42,12 @@ Interactive views of the same document: [Redoc](https://redocly.github.io/redoc/
 | POST | [`/v1/vehicles/{vehicleId}/fillups`](#post-v1vehiclesvehicleidfillups) | Add a fill-up; derived metrics are recalculated for the vehicle |
 | GET | [`/v1/vehicles/{vehicleId}/fillups/{fillupId}`](#get-v1vehiclesvehicleidfillupsfillupid) | One fill-up |
 | PUT | [`/v1/vehicles/{vehicleId}/fillups/{fillupId}`](#put-v1vehiclesvehicleidfillupsfillupid) | Update a fill-up; files taken off it are deleted |
-| DELETE | [`/v1/vehicles/{vehicleId}/fillups/{fillupId}`](#delete-v1vehiclesvehicleidfillupsfillupid) | Delete a fill-up |
+| DELETE | [`/v1/vehicles/{vehicleId}/fillups/{fillupId}`](#delete-v1vehiclesvehicleidfillupsfillupid) | Delete a fill-up and its files |
 | | **[Maintenance](#maintenance)** | Maintenance records, reminders and the maintenance schemas to choose from |
 | GET | [`/v1/vehicles/{vehicleId}/maintenance`](#get-v1vehiclesvehicleidmaintenance) | Maintenance records for a vehicle: all of them, or a page with limit/cursor |
 | POST | [`/v1/vehicles/{vehicleId}/maintenance`](#post-v1vehiclesvehicleidmaintenance) | Add a maintenance record |
 | PUT | [`/v1/vehicles/{vehicleId}/maintenance/{recordId}`](#put-v1vehiclesvehicleidmaintenancerecordid) | Update a maintenance record; files taken off it are deleted |
-| DELETE | [`/v1/vehicles/{vehicleId}/maintenance/{recordId}`](#delete-v1vehiclesvehicleidmaintenancerecordid) | Delete a maintenance record |
+| DELETE | [`/v1/vehicles/{vehicleId}/maintenance/{recordId}`](#delete-v1vehiclesvehicleidmaintenancerecordid) | Delete a maintenance record and its files |
 | GET | [`/v1/vehicles/{vehicleId}/maintenance/reminders`](#get-v1vehiclesvehicleidmaintenancereminders) | Maintenance due soon or overdue, for types with at least one recorded service |
 | GET | [`/v1/vehicles/{vehicleId}/maintenance/schemas`](#get-v1vehiclesvehicleidmaintenanceschemas) | Active maintenance schemas to choose from |
 | | **[Analytics](#analytics)** | Charts and yearly summaries computed from fill-ups and maintenance |
@@ -282,7 +282,7 @@ SDK: `api.updateFillup()` · Auth: bearer token
 
 ### DELETE /v1/vehicles/{vehicleId}/fillups/{fillupId}
 
-Delete a fill-up.
+Delete a fill-up and its files.
 
 SDK: `api.deleteFillup()` · Auth: bearer token
 
@@ -353,7 +353,7 @@ SDK: `api.updateMaintenance()` · Auth: bearer token
 
 ### DELETE /v1/vehicles/{vehicleId}/maintenance/{recordId}
 
-Delete a maintenance record.
+Delete a maintenance record and its files.
 
 SDK: `api.deleteMaintenance()` · Auth: bearer token
 
