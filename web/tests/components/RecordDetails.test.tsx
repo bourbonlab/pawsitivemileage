@@ -3,7 +3,6 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Fillup } from '@pawsitivemileage/sdk';
 
-vi.mock('@/components/PhotoUpload', () => ({ PhotoUpload: () => null }));
 vi.mock('@/components/LocationPicker', () => ({ LocationPicker: () => null }));
 
 import { FillupList } from '@/components/FillupList';
@@ -25,6 +24,7 @@ const fillup = {
   daysSinceLastFillup: 9,
   stationName: 'Sheetz',
   notes: 'Topped off before the trip',
+  receiptPhotoKeys: ['u/v/receipt-photo/pump.jpg', 'u/v/receipt-photo/01JABCDEFGHJKMNPQRSTVWXYZ0-Payment Receipt.pdf'],
   createdAt: '2026-10-20T00:00:00Z',
   updatedAt: '2026-10-20T00:00:00Z',
 } as Fillup;
@@ -51,6 +51,15 @@ describe('record details', () => {
     expect(within(dialog).getByText('Sheetz')).toBeInTheDocument();
     expect(within(dialog).getByText('11,657')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: /Edit/ })).toBeInTheDocument();
+  });
+
+  it('shows photos, and documents as links with their name', async () => {
+    renderList(true);
+    await userEvent.click(screen.getAllByRole('button', { name: /View fillup from/ })[0]);
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('2 files')).toBeInTheDocument();
+    expect(dialog.getByRole('img', { name: /pump\.jpg/ })).toHaveAttribute('src', '/photos/u/v/receipt-photo/pump.jpg');
+    expect(dialog.getByRole('link', { name: 'Payment Receipt.pdf' })).toHaveAttribute('href', '/photos/u/v/receipt-photo/01JABCDEFGHJKMNPQRSTVWXYZ0-Payment%20Receipt.pdf');
   });
 
   it('read-only viewers can open details but get no Edit button', async () => {

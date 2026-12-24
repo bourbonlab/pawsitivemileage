@@ -30,7 +30,7 @@ export function SpendingChart({ data }: SpendingChartProps) {
               dataKey="month"
               tick={{ fontSize: 12 }}
               tickFormatter={(v: string) => {
-                const d = new Date(v + '-01');
+                const d = new Date(v + '-01T00:00:00');
                 return d.toLocaleDateString('en-US', { month: 'short' });
               }}
             />
@@ -41,7 +41,7 @@ export function SpendingChart({ data }: SpendingChartProps) {
             <Tooltip
               formatter={(value) => [`$${Number(value ?? 0).toFixed(2)}`, 'Spent']}
               labelFormatter={(label) => {
-                const d = new Date(String(label) + '-01');
+                const d = new Date(String(label) + '-01T00:00:00');
                 return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
               }}
             />

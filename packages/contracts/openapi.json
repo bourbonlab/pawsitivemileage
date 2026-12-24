@@ -1276,7 +1276,7 @@
     "/v1/vehicles/{vehicleId}/export/pdf": {
       "post": {
         "operationId": "exportReport",
-        "summary": "Report data for a client-rendered PDF",
+        "summary": "Summary report as a PDF (presigned download URL), with the figures it shows",
         "tags": [
           "Exports"
         ],
@@ -1557,7 +1557,7 @@
       },
       "put": {
         "operationId": "updateFillup",
-        "summary": "Update a fill-up; receiptPhotoKey: null removes the receipt",
+        "summary": "Update a fill-up; files taken off it are deleted",
         "tags": [
           "Fill-ups"
         ],
@@ -1930,7 +1930,7 @@
     "/v1/vehicles/{vehicleId}/maintenance/{recordId}": {
       "put": {
         "operationId": "updateMaintenance",
-        "summary": "Update a maintenance record; receiptPhotoKey: null removes the receipt",
+        "summary": "Update a maintenance record; files taken off it are deleted",
         "tags": [
           "Maintenance"
         ],
@@ -3423,14 +3423,44 @@
               "null"
             ]
           },
+          "receiptPhotoKeys": {
+            "description": "Photo-bucket keys of its files (receipts, photos, documents), in order",
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "receiptPhotoUrls": {
+            "description": "Absolute URLs of the files, in the order of receiptPhotoKeys",
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "receiptPhotoKey": {
+            "description": "The first of receiptPhotoKeys",
             "type": [
               "string",
               "null"
             ]
           },
           "receiptPhotoUrl": {
-            "description": "Absolute URL of the receipt (present when receiptPhotoKey is set)",
+            "description": "The first of receiptPhotoUrls",
             "anyOf": [
               {
                 "type": "string",
@@ -3569,7 +3599,24 @@
               }
             ]
           },
+          "receiptPhotoKeys": {
+            "description": "The record's files, in order (at most 20). On an update this replaces the whole list and deletes the files left out; null or [] removes them all.",
+            "anyOf": [
+              {
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "description": "Key returned by POST /v1/upload/presign for this vehicle and type"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "receiptPhotoKey": {
+            "description": "The first file only, for clients that handle one. Ignored when receiptPhotoKeys is given. On an update, a new key replaces the first file and null removes it; other files are kept.",
             "anyOf": [
               {
                 "type": "string",
@@ -3705,11 +3752,44 @@
               }
             ]
           },
+          "receiptPhotoKeys": {
+            "description": "The record's files, in order (at most 20). On an update this replaces the whole list and deletes the files left out; null or [] removes them all.",
+            "anyOf": [
+              {
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "description": "Key returned by POST /v1/upload/presign for this vehicle and type"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "receiptPhotoKey": {
+            "description": "The first file only, for clients that handle one. Ignored when receiptPhotoKeys is given. On an update, a new key replaces the first file and null removes it; other files are kept.",
             "anyOf": [
               {
                 "type": "string",
                 "description": "Key returned by POST /v1/upload/presign for this vehicle and type"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "addReceiptPhotoKeys": {
+            "description": "Files to add after the ones the record has. Adding a file that is already there does nothing, so this is safe to retry.",
+            "anyOf": [
+              {
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "description": "Key returned by POST /v1/upload/presign for this vehicle and type"
+                }
               },
               {
                 "type": "null"
@@ -4117,7 +4197,24 @@
               }
             ]
           },
+          "receiptPhotoKeys": {
+            "description": "The record's files, in order (at most 20). On an update this replaces the whole list and deletes the files left out; null or [] removes them all.",
+            "anyOf": [
+              {
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "description": "Key returned by POST /v1/upload/presign for this vehicle and type"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "receiptPhotoKey": {
+            "description": "The first file only, for clients that handle one. Ignored when receiptPhotoKeys is given. On an update, a new key replaces the first file and null removes it; other files are kept.",
             "anyOf": [
               {
                 "type": "string",
@@ -4237,14 +4334,44 @@
               "null"
             ]
           },
+          "receiptPhotoKeys": {
+            "description": "Photo-bucket keys of its files (receipts, photos, documents), in order",
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "receiptPhotoUrls": {
+            "description": "Absolute URLs of the files, in the order of receiptPhotoKeys",
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "receiptPhotoKey": {
+            "description": "The first of receiptPhotoKeys",
             "type": [
               "string",
               "null"
             ]
           },
           "receiptPhotoUrl": {
-            "description": "Absolute URL of the receipt (present when receiptPhotoKey is set)",
+            "description": "The first of receiptPhotoUrls",
             "anyOf": [
               {
                 "type": "string",
@@ -4453,11 +4580,44 @@
               }
             ]
           },
+          "receiptPhotoKeys": {
+            "description": "The record's files, in order (at most 20). On an update this replaces the whole list and deletes the files left out; null or [] removes them all.",
+            "anyOf": [
+              {
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "description": "Key returned by POST /v1/upload/presign for this vehicle and type"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "receiptPhotoKey": {
+            "description": "The first file only, for clients that handle one. Ignored when receiptPhotoKeys is given. On an update, a new key replaces the first file and null removes it; other files are kept.",
             "anyOf": [
               {
                 "type": "string",
                 "description": "Key returned by POST /v1/upload/presign for this vehicle and type"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "addReceiptPhotoKeys": {
+            "description": "Files to add after the ones the record has. Adding a file that is already there does nothing, so this is safe to retry.",
+            "anyOf": [
+              {
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "description": "Key returned by POST /v1/upload/presign for this vehicle and type"
+                }
               },
               {
                 "type": "null"
@@ -4631,7 +4791,7 @@
           },
           "key": {
             "type": "string",
-            "description": "Store this on the record (photoKey / receiptPhotoKey) or pass it to import"
+            "description": "Store this on the record (photoKey / receiptPhotoKeys) or pass it to import"
           },
           "expiresIn": {
             "type": "integer",
@@ -4886,11 +5046,13 @@
             ]
           },
           "note": {
-            "type": "string"
+            "type": "string",
+            "description": "Informational text"
           },
           "downloadUrl": {
             "type": "string",
-            "format": "uri"
+            "format": "uri",
+            "description": "The PDF"
           }
         },
         "required": [

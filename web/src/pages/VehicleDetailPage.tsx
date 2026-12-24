@@ -387,7 +387,6 @@ function EditVehicleDialog({ vehicle: current, onClose }: { vehicle: Vehicle; on
           <div className="grid gap-1.5">
             <Label>Vehicle Photo</Label>
             <PhotoUpload
-              uploadType="vehicle-photo"
               vehicleId={vehicle.vehicleId}
               onUploadComplete={setPhotoKey}
               onPhotoRemoved={() => setPhotoKey(null)}

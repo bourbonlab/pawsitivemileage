@@ -1,7 +1,5 @@
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { Failure } from './failure.js';
-import type { VehicleRef } from './records/store.js';
 
 let s3Client: S3Client | null = null;
 
@@ -108,27 +106,26 @@ export async function getPresignedUploadUrl(
 }
 
 /**
- * Upload an object (string or Buffer) directly to S3.
+ * Upload an object (text or bytes) directly to S3.
  */
 export async function uploadObject(
   bucket: string,
   key: string,
-  body: string | Buffer,
+  body: string | Uint8Array,
   contentType: string,
 ): Promise<void> {
   const command = new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType });
   await getS3Client().send(command);
 }
 
-/**
- * Generate a presigned GET URL for downloading an object from S3.
- */
+/** Presigned GET URL that saves the object as `filename` (instead of opening it in the browser) */
 export async function getPresignedDownloadUrl(
   bucket: string,
   key: string,
+  filename: string,
   expiresInSeconds = 3600,
 ): Promise<string> {
-  const command = new GetObjectCommand({ Bucket: bucket, Key: key });
+  const command = new GetObjectCommand({ Bucket: bucket, Key: key, ResponseContentDisposition: `attachment; filename="${filename}"` });
   return getSignedUrl(getS3Client(), command, { expiresIn: expiresInSeconds });
 }
 
@@ -150,10 +147,4 @@ export async function deleteReceipt(key: string, log: { info(m: string): void; e
   } catch (err) {
     log.error('Failed to delete receipt photo from S3', err);
   }
-}
-
-/** Refuse a submitted receipt key that isn't the record's current one or an upload for this vehicle */
-export function requireOwnReceipt(key: string | null | undefined, existingKey: string | null | undefined, vehicle: VehicleRef): void {
-  const problem = photoKeyFieldError('receiptPhotoKey', key, existingKey ?? undefined, vehicle.ownerUserId, vehicle.vehicleId, 'receipt-photo');
-  if (problem) throw new Failure('VALIDATION_ERROR', problem);
 }

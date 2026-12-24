@@ -55,7 +55,7 @@ export function FillupList({ fillups, vehicleId, onDelete, isDeleting, readOnly 
     return {
       title: `Fillup — ${new Date(f.date + 'T00:00:00').toLocaleDateString()}`,
       stats,
-      receiptPhotoKey: f.receiptPhotoKey,
+      files: f.receiptPhotoKeys,
       notes: f.notes,
       stationName: f.stationName,
       address: f.address,
@@ -231,20 +231,22 @@ export function FillupList({ fillups, vehicleId, onDelete, isDeleting, readOnly 
   );
 }
 
-/** Small icons saying a record has notes, a location or a receipt worth opening */
+/** Small icons saying a record has notes, a location or files worth opening */
 export function AttachmentHints({ record: r }: {
   record: {
     notes?: string | null; stationName?: string | null; address?: string | null; location?: string | null;
-    locationLat?: number | null; receiptPhotoKey?: string | null;
+    locationLat?: number | null; receiptPhotoKeys?: string[] | null;
   };
 }) {
   const hasLocation = !!(r.stationName || r.address || r.location || r.locationLat != null);
-  if (!r.notes && !hasLocation && !r.receiptPhotoKey) return null;
+  const files = r.receiptPhotoKeys?.length ?? 0;
+  if (!r.notes && !hasLocation && !files) return null;
   return (
     <span className="flex items-center gap-1 text-muted-foreground" aria-hidden="true">
       {r.notes && <StickyNote className="size-3.5" />}
       {hasLocation && <MapPin className="size-3.5" />}
-      {r.receiptPhotoKey && <Paperclip className="size-3.5" />}
+      {files > 0 && <Paperclip className="size-3.5" />}
+      {files > 1 && <span className="text-xs tabular-nums">{files}</span>}
     </span>
   );
 }
@@ -294,7 +296,7 @@ function EditFillupDialog({ fillup, vehicleId, onClose }: { fillup: Fillup; vehi
         <SaveError error={update.error} />
 
         <DialogFooter>
-          <Button type="submit" form="edit-fillup-form" disabled={!form.complete || update.isPending}>
+          <Button type="submit" form="edit-fillup-form" disabled={!form.ready || update.isPending}>
             {update.isPending && <Loader2 className="size-4 animate-spin" />}
             {update.isPending ? 'Saving…' : 'Save Changes'}
           </Button>

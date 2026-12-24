@@ -49,6 +49,14 @@ export const Vehicle = responseObject({
 });
 export type Vehicle = z.infer<typeof Vehicle>;
 
+/** Files on a fill-up or maintenance record. All four are absent when it has none. */
+const receipts = {
+  receiptPhotoKeys: optional(z.array(z.string())).describe('Photo-bucket keys of its files (receipts, photos, documents), in order'),
+  receiptPhotoUrls: optional(z.array(z.url())).describe('Absolute URLs of the files, in the order of receiptPhotoKeys'),
+  receiptPhotoKey: optional(z.string()).describe('The first of receiptPhotoKeys'),
+  receiptPhotoUrl: optional(z.url()).describe('The first of receiptPhotoUrls'),
+};
+
 export const Fillup = responseObject({
   vehicleId: Ulid,
   fillupId: Ulid,
@@ -68,8 +76,7 @@ export const Fillup = responseObject({
   locationLng: optional(z.number()),
   stationName: optional(z.string()),
   address: optional(z.string()),
-  receiptPhotoKey: optional(z.string()),
-  receiptPhotoUrl: optional(z.url()).describe('Absolute URL of the receipt (present when receiptPhotoKey is set)'),
+  ...receipts,
   notes: optional(z.string()),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
@@ -92,8 +99,7 @@ export const MaintenanceRecord = responseObject({
   stationName: optional(z.string()),
   address: optional(z.string()),
   notes: optional(z.string()),
-  receiptPhotoKey: optional(z.string()),
-  receiptPhotoUrl: optional(z.url()).describe('Absolute URL of the receipt (present when receiptPhotoKey is set)'),
+  ...receipts,
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });

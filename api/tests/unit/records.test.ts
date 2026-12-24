@@ -75,6 +75,72 @@ describe('a write that fails changes nothing', () => {
   });
 });
 
+describe.each([
+  { kind: 'fill-up', given: (r: object) => db.put('FILLUPS_TABLE', fillup(1, '2026-01-01', 1000, r)), change: edit, create: (body: object) => add({ date: '2026-05-01', odometerReading: 5000, ...body }) },
+  {
+    kind: 'maintenance record', given: (r: object) => db.put('MAINTENANCE_TABLE', maintenance(1, '2026-01-01', r)), change: editService,
+    create: (body: object) => request(services, 'POST', at('/maintenance'), { body: { customTypeName: 'Tires', datePerformed: '2026-05-01', odometerAtService: 5000, cost: 1, ...body } }),
+  },
+])('files on a $kind', ({ given, change, create }) => {
+  const file = (name: string) => `${OWNER}/${VEHICLE}/receipt-photo/${name}`;
+  const [a, b, c] = ['a.jpg', 'b.pdf', 'c.jpg'].map(file);
+  const keys = (record: Record<string, unknown>) => [record.receiptPhotoKeys, record.receiptPhotoKey];
+
+  it('keeps the list and its first file', async () => {
+    const { status, data } = await create({ receiptPhotoKeys: [a, b, a] });
+    expect(status).toBe(201);
+    expect(keys(data)).toEqual([[a, b], a]);
+  });
+
+  it('a client that sends one file creates a list of one', async () => {
+    expect(keys((await create({ receiptPhotoKey: a })).data)).toEqual([[a], a]);
+  });
+
+  it('replaces the list and deletes only the files left out', async () => {
+    given({ receiptPhotoKey: a, receiptPhotoKeys: [a, b] });
+    expect(keys((await change(1, { receiptPhotoKeys: [b, c] })).data)).toEqual([[b, c], b]);
+    expect(deletedFiles).toEqual([a]);
+  });
+
+  it.each([[null], [[]]])('receiptPhotoKeys: %j removes every file', async (receiptPhotoKeys) => {
+    given({ receiptPhotoKey: a, receiptPhotoKeys: [a, b] });
+    expect((await change(1, { receiptPhotoKeys })).status).toBe(200);
+    expect(keys(stored(1)[0])).toEqual([undefined, undefined]);
+    expect(deletedFiles.sort()).toEqual([a, b]);
+  });
+
+  it('adds to a record stored with a single file, and stores no request-only field', async () => {
+    given({ receiptPhotoKey: 'old/key.jpg' });
+    expect(keys((await change(1, { addReceiptPhotoKeys: [b, c] })).data)).toEqual([['old/key.jpg', b, c], 'old/key.jpg']);
+    expect(stored(1)[0]).not.toHaveProperty('addReceiptPhotoKeys');
+    expect(deletedFiles).toEqual([]);
+  });
+
+  it.each([
+    ['sending back the first', { receiptPhotoKey: a }, [a, b], []],
+    ['removing it', { receiptPhotoKey: null }, [b], [a]],
+    ['replacing it', { receiptPhotoKey: c }, [c, b], [a]],
+    ['editing something else', { notes: 'x' }, [a, b], []],
+  ])('a client that knows one file keeps the others when %s', async (_what, body, expected, deleted) => {
+    given({ receiptPhotoKey: a, receiptPhotoKeys: [a, b] });
+    expect(keys((await change(1, body)).data)).toEqual([expected, expected[0]]);
+    expect(deletedFiles).toEqual(deleted);
+  });
+
+  it.each(['receiptPhotoKeys', 'addReceiptPhotoKeys'])("refuses another user's file in %s", async (field) => {
+    given({ receiptPhotoKey: a });
+    expect(await change(1, { [field]: [`someone/${VEHICLE}/receipt-photo/x.jpg`] })).toMatchObject({ status: 400, error: expect.stringContaining(field) });
+    expect(deletedFiles).toEqual([]);
+  });
+
+  it('refuses more than 20 files, also when added one at a time', async () => {
+    const many = Array.from({ length: 21 }, (_, i) => file(`${i}.jpg`));
+    expect(await create({ receiptPhotoKeys: many })).toMatchObject({ status: 400, error: 'receiptPhotoKeys must have at most 20 items' });
+    given({ receiptPhotoKeys: many.slice(0, 20) });
+    expect(await change(1, { addReceiptPhotoKeys: [a] })).toMatchObject({ status: 400, error: 'A record can have at most 20 files' });
+  });
+});
+
 describe('two requests at once', () => {
   beforeEach(() => db.put('FILLUPS_TABLE', fillup(1, '2026-01-01', 1000), fillup(2, '2026-02-01', 1300)));
 

@@ -2,9 +2,9 @@ import type { Fillup } from '@pawsitivemileage/contracts';
 import { ifMatch } from '../lib/concurrency.js';
 import { Failure } from '../lib/failure.js';
 import { InvalidCursorError } from '../lib/pagination.js';
+import { deleteDroppedReceipts, receiptsAfter } from '../lib/receipts.js';
 import { fillups } from '../lib/records/fillups.js';
 import { success } from '../lib/response.js';
-import { deleteReceipt, requireOwnReceipt } from '../lib/s3.js';
 import { serve, type ApiRequest } from '../lib/serve.js';
 import { requireVehicle } from '../lib/vehicleAccess.js';
 
@@ -38,11 +38,11 @@ async function getFillup({ params, userId, requestId, log }: ApiRequest<'getFill
  */
 async function createFillup({ params, body, newId, userId, requestId, log }: ApiRequest<'createFillup'>) {
   const vehicle = await requireVehicle(userId, params.vehicleId, 'edit-records');
-  requireOwnReceipt(body.receiptPhotoKey, undefined, vehicle);
 
   const now = new Date().toISOString();
   const fillup = await fillups.add(vehicle, {
     ...body,
+    ...receiptsAfter(body, undefined, vehicle),
     vehicleId: vehicle.vehicleId,
     fillupId: newId,
     userId: vehicle.ownerUserId,
@@ -62,15 +62,14 @@ async function createFillup({ params, body, newId, userId, requestId, log }: Api
   return success(fillup, requestId, 201);
 }
 
-/** PUT …/fillups/{fillupId} — change the given fields; `receiptPhotoKey: null` removes the receipt */
+/** PUT …/fillups/{fillupId} — change the given fields */
 async function updateFillup({ event, params, body, userId, requestId, log }: ApiRequest<'updateFillup'>) {
   const vehicle = await requireVehicle(userId, params.vehicleId, 'edit-records');
 
   const { record, previous } = await fillups.change(vehicle, params.fillupId, {
     expectedUpdatedAt: ifMatch(event),
     edit(existing): Fillup {
-      requireOwnReceipt(body.receiptPhotoKey, existing.receiptPhotoKey, vehicle);
-      const { receiptPhotoKey, ...fields } = body;
+      const { addReceiptPhotoKeys: _added, ...fields } = body;
       return {
         ...existing,
         ...fields,
@@ -81,13 +80,12 @@ async function updateFillup({ event, params, body, userId, requestId, log }: Api
         odometerReading: body.odometerReading ?? existing.odometerReading,
         isPartialFill: body.isPartialFill ?? existing.isPartialFill,
         isBusiness: body.isBusiness ?? existing.isBusiness ?? false,
-        receiptPhotoKey: receiptPhotoKey === null ? undefined : receiptPhotoKey ?? existing.receiptPhotoKey,
+        ...receiptsAfter(body, existing, vehicle),
         updatedAt: new Date().toISOString(),
       };
     },
   });
-  // Only once the record no longer refers to it
-  if (body.receiptPhotoKey === null && previous.receiptPhotoKey) await deleteReceipt(previous.receiptPhotoKey, log);
+  await deleteDroppedReceipts(previous, record, log);
 
   log.info(`Updated fillup ${params.fillupId}`);
   return success(record, requestId);

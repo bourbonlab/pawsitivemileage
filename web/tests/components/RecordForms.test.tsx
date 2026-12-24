@@ -10,7 +10,7 @@ const V = '01J0000000000000000000000V';
 const api = vi.hoisted(() => ({
   createFillup: vi.fn(), updateFillup: vi.fn(), listFillups: vi.fn(), deleteFillup: vi.fn(),
   createMaintenance: vi.fn(), updateMaintenance: vi.fn(), listMaintenance: vi.fn(), listReminders: vi.fn(), listVehicleSchemas: vi.fn(),
-  getVehicle: vi.fn(), updateVehicle: vi.fn(), listSharedVehicles: vi.fn(),
+  getVehicle: vi.fn(), updateVehicle: vi.fn(), listSharedVehicles: vi.fn(), presignUpload: vi.fn(),
 }));
 vi.mock('@/api/client', () => ({ api }));
 vi.mock('@/components/FillupMap', () => ({ FillupMap: () => null }));
@@ -24,7 +24,7 @@ const stamp = '2026-10-20T00:00:00.000Z';
 const fillup = {
   vehicleId: V, fillupId: 'F1', userId: 'U', date: '2026-10-20', currencySpent: 60, gallonsAdded: 12.5, odometerReading: 11657.4,
   isPartialFill: false, isBusiness: true, stationName: 'Sheetz', address: '1 Main St', locationLat: 40, locationLng: -75,
-  notes: 'Topped off', receiptPhotoKey: null, createdAt: stamp, updatedAt: stamp,
+  notes: 'Topped off', receiptPhotoKeys: [`U/${V}/receipt-photo/old.jpg`], createdAt: stamp, updatedAt: stamp,
 } as Fillup;
 const service = {
   vehicleId: V, recordId: 'M1', userId: 'U', customTypeName: 'Tires', datePerformed: '2026-10-01', odometerAtService: 11000, cost: 400,
@@ -131,7 +131,7 @@ describe('editing a fill-up', () => {
       ifMatch: stamp,
       body: {
         date: '2026-10-20', currencySpent: 60, gallonsAdded: 12.5, odometerReading: 11657.4, isPartialFill: false, isBusiness: true,
-        notes: null, stationName: null, address: null, locationLat: null, locationLng: null, receiptPhotoKey: null,
+        notes: null, stationName: null, address: null, locationLat: null, locationLng: null, receiptPhotoKeys: [`U/${V}/receipt-photo/old.jpg`],
       },
     });
   });
@@ -152,6 +152,75 @@ describe('editing a fill-up', () => {
     await press('Save Changes');
     expect(await screen.findByRole('alert')).toHaveTextContent('changed somewhere else');
     await waitFor(() => expect(api.listFillups).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('files on a record', () => {
+  const file = (name: string, type = 'image/jpeg', size?: number) => {
+    const made = new File(['x'], name, { type });
+    if (size) Object.defineProperty(made, 'size', { value: size });
+    return made;
+  };
+  const key = (name: string) => `U/${V}/receipt-photo/${name}`;
+  const choose = (...files: File[]) => userEvent.upload(field('Upload photos and files'), files);
+  /** Uploads wait for `answer[name](ok)` */
+  const answer: Record<string, (ok: boolean) => void> = {};
+
+  beforeEach(() => {
+    URL.createObjectURL = vi.fn(() => 'blob:local');
+    URL.revokeObjectURL = vi.fn();
+    api.presignUpload.mockImplementation(async ({ body }) => ({ url: `https://s3.test/${body.filename}`, key: key(body.filename), expiresIn: 300 }));
+    vi.stubGlobal('fetch', vi.fn((url: string) => new Promise((resolve) => { answer[url.split('/').pop()!] = (ok) => resolve({ ok, status: ok ? 200 : 403 }); })));
+    api.updateFillup.mockResolvedValue(fillup);
+    return () => vi.unstubAllGlobals();
+  });
+  const editFillup = async () => {
+    open(`/vehicles/${V}?tab=fillups`);
+    await userEvent.click((await screen.findAllByRole('button', { name: /Edit fillup/ }))[0]);
+  };
+  const saved = () => api.updateFillup.mock.calls[0][0].body.receiptPhotoKeys;
+
+  it('several upload at once, and saving waits for all of them', async () => {
+    await editFillup();
+    await choose(file('a.jpg'), file('b.pdf', 'application/pdf'));
+    await waitFor(() => expect(Object.keys(answer)).toEqual(expect.arrayContaining(['a.jpg', 'b.pdf'])));
+    answer['b.pdf'](true);
+    expect(await screen.findByRole('link', { name: 'b.pdf' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
+    answer['a.jpg'](true);
+    await screen.findByRole('link', { name: 'a.jpg' });
+    await press('Save Changes');
+    await waitFor(() => expect(saved()).toEqual([key('old.jpg'), key('b.pdf'), key('a.jpg')]));
+  });
+
+  it('removing one keeps the others', async () => {
+    await editFillup();
+    await choose(file('a.jpg'));
+    await waitFor(() => expect(answer['a.jpg']).toBeDefined());
+    answer['a.jpg'](true);
+    await screen.findByRole('link', { name: 'a.jpg' });
+    await press('Remove old.jpg');
+    await press('Save Changes');
+    await waitFor(() => expect(saved()).toEqual([key('a.jpg')]));
+  });
+
+  it('a failed or oversized file is named and left out, and does not block saving', async () => {
+    await editFillup();
+    await choose(file('bad.jpg'), file('huge.jpg', 'image/jpeg', 11 * 1024 * 1024));
+    await waitFor(() => expect(answer['bad.jpg']).toBeDefined());
+    answer['bad.jpg'](false);
+    expect(await screen.findByText(/Upload failed: 403/)).toBeInTheDocument();
+    expect(screen.getByText(/Larger than 10 MB/)).toBeInTheDocument();
+    await press('Save Changes');
+    await waitFor(() => expect(saved()).toEqual([key('old.jpg')]));
+  });
+
+  it('takes 20 files at most', async () => {
+    await editFillup();
+    await choose(...Array.from({ length: 21 }, (_, i) => file(`${i}.jpg`)));
+    expect(screen.getByRole('alert')).toHaveTextContent('only the first 19');
+    expect(screen.queryByRole('button', { name: 'Add photos or files' })).toBeNull();
+    await waitFor(() => expect(api.presignUpload).toHaveBeenCalledTimes(19));
   });
 });
 

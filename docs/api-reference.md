@@ -41,12 +41,12 @@ Interactive views of the same document: [Redoc](https://redocly.github.io/redoc/
 | GET | [`/v1/vehicles/{vehicleId}/fillups`](#get-v1vehiclesvehicleidfillups) | Fill-ups for a vehicle: all of them, or a page with limit/cursor |
 | POST | [`/v1/vehicles/{vehicleId}/fillups`](#post-v1vehiclesvehicleidfillups) | Add a fill-up; derived metrics are recalculated for the vehicle |
 | GET | [`/v1/vehicles/{vehicleId}/fillups/{fillupId}`](#get-v1vehiclesvehicleidfillupsfillupid) | One fill-up |
-| PUT | [`/v1/vehicles/{vehicleId}/fillups/{fillupId}`](#put-v1vehiclesvehicleidfillupsfillupid) | Update a fill-up; receiptPhotoKey: null removes the receipt |
+| PUT | [`/v1/vehicles/{vehicleId}/fillups/{fillupId}`](#put-v1vehiclesvehicleidfillupsfillupid) | Update a fill-up; files taken off it are deleted |
 | DELETE | [`/v1/vehicles/{vehicleId}/fillups/{fillupId}`](#delete-v1vehiclesvehicleidfillupsfillupid) | Delete a fill-up |
 | | **[Maintenance](#maintenance)** | Maintenance records, reminders and the maintenance schemas to choose from |
 | GET | [`/v1/vehicles/{vehicleId}/maintenance`](#get-v1vehiclesvehicleidmaintenance) | Maintenance records for a vehicle: all of them, or a page with limit/cursor |
 | POST | [`/v1/vehicles/{vehicleId}/maintenance`](#post-v1vehiclesvehicleidmaintenance) | Add a maintenance record |
-| PUT | [`/v1/vehicles/{vehicleId}/maintenance/{recordId}`](#put-v1vehiclesvehicleidmaintenancerecordid) | Update a maintenance record; receiptPhotoKey: null removes the receipt |
+| PUT | [`/v1/vehicles/{vehicleId}/maintenance/{recordId}`](#put-v1vehiclesvehicleidmaintenancerecordid) | Update a maintenance record; files taken off it are deleted |
 | DELETE | [`/v1/vehicles/{vehicleId}/maintenance/{recordId}`](#delete-v1vehiclesvehicleidmaintenancerecordid) | Delete a maintenance record |
 | GET | [`/v1/vehicles/{vehicleId}/maintenance/reminders`](#get-v1vehiclesvehicleidmaintenancereminders) | Maintenance due soon or overdue, for types with at least one recorded service |
 | GET | [`/v1/vehicles/{vehicleId}/maintenance/schemas`](#get-v1vehiclesvehicleidmaintenanceschemas) | Active maintenance schemas to choose from |
@@ -57,7 +57,7 @@ Interactive views of the same document: [Redoc](https://redocly.github.io/redoc/
 | | **[Exports](#exports)** | CSV exports and report data (presigned download URLs) |
 | GET | [`/v1/vehicles/{vehicleId}/export/fillups`](#get-v1vehiclesvehicleidexportfillups) | Fill-ups as CSV (presigned download URL) |
 | GET | [`/v1/vehicles/{vehicleId}/export/maintenance`](#get-v1vehiclesvehicleidexportmaintenance) | Maintenance records as CSV (presigned download URL) |
-| POST | [`/v1/vehicles/{vehicleId}/export/pdf`](#post-v1vehiclesvehicleidexportpdf) | Report data for a client-rendered PDF |
+| POST | [`/v1/vehicles/{vehicleId}/export/pdf`](#post-v1vehiclesvehicleidexportpdf) | Summary report as a PDF (presigned download URL), with the figures it shows |
 | | **[Uploads](#uploads)** | Presigned S3 uploads for photos, receipts and CSV imports (stored under the vehicle owner's ID) |
 | POST | [`/v1/upload/presign`](#post-v1uploadpresign) | Presigned PUT URL; files are stored under the vehicle owner's ID |
 | | **[Imports](#imports)** | Fuelly CSV import and metric recalculation |
@@ -264,7 +264,7 @@ SDK: `api.getFillup()` · Auth: bearer token
 
 ### PUT /v1/vehicles/{vehicleId}/fillups/{fillupId}
 
-Update a fill-up; receiptPhotoKey: null removes the receipt.
+Update a fill-up; files taken off it are deleted.
 
 SDK: `api.updateFillup()` · Auth: bearer token
 
@@ -335,7 +335,7 @@ SDK: `api.createMaintenance()` · Auth: bearer token
 
 ### PUT /v1/vehicles/{vehicleId}/maintenance/{recordId}
 
-Update a maintenance record; receiptPhotoKey: null removes the receipt.
+Update a maintenance record; files taken off it are deleted.
 
 SDK: `api.updateMaintenance()` · Auth: bearer token
 
@@ -480,7 +480,7 @@ SDK: `api.exportMaintenance()` · Auth: bearer token
 
 ### POST /v1/vehicles/{vehicleId}/export/pdf
 
-Report data for a client-rendered PDF.
+Summary report as a PDF (presigned download URL), with the figures it shows.
 
 SDK: `api.exportReport()` · Auth: bearer token
 
@@ -832,8 +832,10 @@ Response objects may gain fields within `/v1`; requests reject wrong types and o
 | `locationLng` | number \| null |  |  |
 | `stationName` | string \| null |  |  |
 | `address` | string \| null |  |  |
-| `receiptPhotoKey` | string \| null |  |  |
-| `receiptPhotoUrl` | string (uri) \| null |  | Absolute URL of the receipt (present when receiptPhotoKey is set) |
+| `receiptPhotoKeys` | string[] \| null |  | Photo-bucket keys of its files (receipts, photos, documents), in order |
+| `receiptPhotoUrls` | string (uri)[] \| null |  | Absolute URLs of the files, in the order of receiptPhotoKeys |
+| `receiptPhotoKey` | string \| null |  | The first of receiptPhotoKeys |
+| `receiptPhotoUrl` | string (uri) \| null |  | The first of receiptPhotoUrls |
 | `notes` | string \| null |  |  |
 | `createdAt` | string (date-time) | yes | ISO 8601 UTC timestamp |
 | `updatedAt` | string (date-time) | yes | ISO 8601 UTC timestamp |
@@ -853,7 +855,8 @@ Response objects may gain fields within `/v1`; requests reject wrong types and o
 | `stationName` | string \| null |  | at most 255 chars |
 | `address` | string \| null |  | at most 1000 chars |
 | `notes` | string \| null |  | at most 1000 chars |
-| `receiptPhotoKey` | string \| null |  | Key returned by POST /v1/upload/presign for this vehicle and type |
+| `receiptPhotoKeys` | string[] \| null |  | The record's files, in order (at most 20). On an update this replaces the whole list and deletes the files left out; null or [] removes them all. |
+| `receiptPhotoKey` | string \| null |  | The first file only, for clients that handle one. Ignored when receiptPhotoKeys is given. On an update, a new key replaces the first file and null removes it; other files are kept. |
 
 ### FillupUpdate
 
@@ -870,7 +873,9 @@ Response objects may gain fields within `/v1`; requests reject wrong types and o
 | `stationName` | string \| null |  | at most 255 chars |
 | `address` | string \| null |  | at most 1000 chars |
 | `notes` | string \| null |  | at most 1000 chars |
-| `receiptPhotoKey` | string \| null |  | Key returned by POST /v1/upload/presign for this vehicle and type |
+| `receiptPhotoKeys` | string[] \| null |  | The record's files, in order (at most 20). On an update this replaces the whole list and deletes the files left out; null or [] removes them all. |
+| `receiptPhotoKey` | string \| null |  | The first file only, for clients that handle one. Ignored when receiptPhotoKeys is given. On an update, a new key replaces the first file and null removes it; other files are kept. |
+| `addReceiptPhotoKeys` | string[] \| null |  | Files to add after the ones the record has. Adding a file that is already there does nothing, so this is safe to retry. |
 
 ### ImportRequest
 
@@ -903,7 +908,8 @@ Response objects may gain fields within `/v1`; requests reject wrong types and o
 | `stationName` | string \| null |  |  |
 | `address` | string \| null |  |  |
 | `notes` | string \| null |  | at most 1000 chars |
-| `receiptPhotoKey` | string \| null |  | Key returned by POST /v1/upload/presign for this vehicle and type |
+| `receiptPhotoKeys` | string[] \| null |  | The record's files, in order (at most 20). On an update this replaces the whole list and deletes the files left out; null or [] removes them all. |
+| `receiptPhotoKey` | string \| null |  | The first file only, for clients that handle one. Ignored when receiptPhotoKeys is given. On an update, a new key replaces the first file and null removes it; other files are kept. |
 
 ### MaintenanceOverride
 
@@ -931,8 +937,10 @@ Response objects may gain fields within `/v1`; requests reject wrong types and o
 | `stationName` | string \| null |  |  |
 | `address` | string \| null |  |  |
 | `notes` | string \| null |  |  |
-| `receiptPhotoKey` | string \| null |  |  |
-| `receiptPhotoUrl` | string (uri) \| null |  | Absolute URL of the receipt (present when receiptPhotoKey is set) |
+| `receiptPhotoKeys` | string[] \| null |  | Photo-bucket keys of its files (receipts, photos, documents), in order |
+| `receiptPhotoUrls` | string (uri)[] \| null |  | Absolute URLs of the files, in the order of receiptPhotoKeys |
+| `receiptPhotoKey` | string \| null |  | The first of receiptPhotoKeys |
+| `receiptPhotoUrl` | string (uri) \| null |  | The first of receiptPhotoUrls |
 | `createdAt` | string (date-time) | yes | ISO 8601 UTC timestamp |
 | `updatedAt` | string (date-time) | yes | ISO 8601 UTC timestamp |
 
@@ -965,7 +973,9 @@ Response objects may gain fields within `/v1`; requests reject wrong types and o
 | `stationName` | string \| null |  |  |
 | `address` | string \| null |  |  |
 | `notes` | string \| null |  | at most 1000 chars |
-| `receiptPhotoKey` | string \| null |  | Key returned by POST /v1/upload/presign for this vehicle and type |
+| `receiptPhotoKeys` | string[] \| null |  | The record's files, in order (at most 20). On an update this replaces the whole list and deletes the files left out; null or [] removes them all. |
+| `receiptPhotoKey` | string \| null |  | The first file only, for clients that handle one. Ignored when receiptPhotoKeys is given. On an update, a new key replaces the first file and null removes it; other files are kept. |
+| `addReceiptPhotoKeys` | string[] \| null |  | Files to add after the ones the record has. Adding a file that is already there does nothing, so this is safe to retry. |
 
 ### Meta
 
@@ -1003,7 +1013,7 @@ Response objects may gain fields within `/v1`; requests reject wrong types and o
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `url` | string (uri) | yes | PUT the file here with exactly the requested Content-Type and fileSize; S3 rejects anything else (403) |
-| `key` | string | yes | Store this on the record (photoKey / receiptPhotoKey) or pass it to import |
+| `key` | string | yes | Store this on the record (photoKey / receiptPhotoKeys) or pass it to import |
 | `expiresIn` | integer | yes | Seconds |
 
 ### ProfileUpdate
@@ -1056,8 +1066,8 @@ Response objects may gain fields within `/v1`; requests reject wrong types and o
 | `charts.monthlySpending` | object[] | yes |  |
 | `charts.monthlySpending[].month` | string | yes | pattern `^\d{4}-\d{2}$`; YYYY-MM |
 | `charts.monthlySpending[].totalSpent` | number | yes |  |
-| `note` | string | yes |  |
-| `downloadUrl` | string (uri) | yes |  |
+| `note` | string | yes | Informational text |
+| `downloadUrl` | string (uri) | yes | The PDF |
 
 ### Share
 

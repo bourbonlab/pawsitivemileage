@@ -31,7 +31,7 @@ export function CostPerMileChart({ data }: CostPerMileChartProps) {
               minTickGap={28}
               tick={{ fontSize: 12 }}
               tickFormatter={(v: string) =>
-                new Date(v).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+                new Date(v + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
               }
             />
             <YAxis
@@ -42,7 +42,7 @@ export function CostPerMileChart({ data }: CostPerMileChartProps) {
             <Tooltip
               formatter={(value) => [`$${Number(value ?? 0).toFixed(3)}/mi`, 'Cost/Mile']}
               labelFormatter={(label) =>
-                new Date(String(label)).toLocaleDateString('en-US', {
+                new Date(String(label) + 'T00:00:00').toLocaleDateString('en-US', {
                   month: 'short', day: 'numeric', year: 'numeric',
                 })
               }

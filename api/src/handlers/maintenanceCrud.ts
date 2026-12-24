@@ -4,11 +4,11 @@ import { ifMatch } from '../lib/concurrency.js';
 import { getDocClient, getTableName } from '../lib/dynamo.js';
 import { Failure } from '../lib/failure.js';
 import { InvalidCursorError } from '../lib/pagination.js';
+import { deleteDroppedReceipts, receiptsAfter } from '../lib/receipts.js';
 import { fillups } from '../lib/records/fillups.js';
 import { maintenanceRecords } from '../lib/records/maintenance.js';
 import { calculateReminder } from '../lib/reminders.js';
 import { success } from '../lib/response.js';
-import { deleteReceipt, requireOwnReceipt } from '../lib/s3.js';
 import { serve, type ApiRequest } from '../lib/serve.js';
 import { requireVehicle } from '../lib/vehicleAccess.js';
 
@@ -36,7 +36,7 @@ async function listMaintenance({ params, query, userId, requestId, log }: ApiReq
  */
 async function createMaintenance({ params, body, newId, userId, requestId, log }: ApiRequest<'createMaintenance'>) {
   const vehicle = await requireVehicle(userId, params.vehicleId, 'edit-records');
-  requireOwnReceipt(body.receiptPhotoKey, undefined, vehicle);
+  const receipts = receiptsAfter(body, undefined, vehicle);
 
   const { schemaId, customTypeName, ...fields } = body;
   const schema = schemaId ? await getSchema(schemaId) : undefined;
@@ -45,6 +45,7 @@ async function createMaintenance({ params, body, newId, userId, requestId, log }
   const now = new Date().toISOString();
   const record = await maintenanceRecords.add(vehicle, {
     ...fields,
+    ...receipts,
     vehicleId: vehicle.vehicleId,
     recordId: newId,
     userId: vehicle.ownerUserId,
@@ -58,15 +59,14 @@ async function createMaintenance({ params, body, newId, userId, requestId, log }
   return success(record, requestId, 201);
 }
 
-/** PUT …/maintenance/{recordId} — change the given fields; `receiptPhotoKey: null` removes the receipt */
+/** PUT …/maintenance/{recordId} — change the given fields */
 async function updateMaintenance({ event, params, body, userId, requestId, log }: ApiRequest<'updateMaintenance'>) {
   const vehicle = await requireVehicle(userId, params.vehicleId, 'edit-records');
 
   const { record, previous } = await maintenanceRecords.change(vehicle, params.recordId, {
     expectedUpdatedAt: ifMatch(event),
     async edit(existing): Promise<MaintenanceRecord> {
-      requireOwnReceipt(body.receiptPhotoKey, existing.receiptPhotoKey, vehicle);
-      const { receiptPhotoKey, schemaId: _schemaId, customTypeName: _customTypeName, ...fields } = body;
+      const { addReceiptPhotoKeys: _added, schemaId: _schemaId, customTypeName: _customTypeName, ...fields } = body;
       return {
         ...existing,
         ...fields,
@@ -75,13 +75,12 @@ async function updateMaintenance({ event, params, body, userId, requestId, log }
         datePerformed: body.datePerformed ?? existing.datePerformed,
         odometerAtService: body.odometerAtService ?? existing.odometerAtService,
         cost: body.cost ?? existing.cost,
-        receiptPhotoKey: receiptPhotoKey === null ? undefined : receiptPhotoKey ?? existing.receiptPhotoKey,
+        ...receiptsAfter(body, existing, vehicle),
         updatedAt: new Date().toISOString(),
       };
     },
   });
-  // Only once the record no longer refers to it
-  if (body.receiptPhotoKey === null && previous.receiptPhotoKey) await deleteReceipt(previous.receiptPhotoKey, log);
+  await deleteDroppedReceipts(previous, record, log);
 
   log.info(`Updated maintenance record ${params.recordId}`);
   return success(record, requestId);

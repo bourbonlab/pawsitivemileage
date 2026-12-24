@@ -1,7 +1,7 @@
 /** The fill-up form, for adding and editing */
 import { useState } from 'react';
 import type { Fillup, OperationBody } from '@pawsitivemileage/sdk';
-import { NotesAndReceipt, SwitchField, TextField, useRecordExtras } from '@/components/RecordFields';
+import { NotesAndFiles, SwitchField, TextField, useRecordExtras } from '@/components/RecordFields';
 import { todayISO } from '@/lib/dates';
 
 /** State of a fill-up form: `fillup`'s values, or a new one dated today */
@@ -14,7 +14,7 @@ export function useFillupForm(fillup?: Fillup) {
     isPartialFill: fillup?.isPartialFill ?? false,
     isBusiness: fillup?.isBusiness ?? false,
   });
-  const { extras, change, values } = useRecordExtras(fillup);
+  const { extras, change, files, uploading, values } = useRecordExtras(fillup);
 
   const entry = {
     ...fields,
@@ -29,9 +29,12 @@ export function useFillupForm(fillup?: Fillup) {
     set: (changes: Partial<typeof fields>) => setFields((current) => ({ ...current, ...changes })),
     extras,
     changeExtras: change,
+    files,
     /** The figures as numbers (NaN where there's no number yet) */
     entry,
     complete,
+    /** Complete, and no file is still uploading */
+    ready: complete && !uploading,
     /** What to save, or null while a required field is missing */
     body: (): OperationBody<'createFillup'> | null => (complete ? { ...entry, ...values() } : null),
   };
@@ -64,7 +67,7 @@ export function FillupOptions({ id, vehicleId, form }: Props & { vehicleId: stri
     <>
       <SwitchField id={`${id}-partial`} label="Partial Fill" checked={form.fields.isPartialFill} onChange={(isPartialFill) => form.set({ isPartialFill })} />
       <SwitchField id={`${id}-business`} label="Business" checked={form.fields.isBusiness} onChange={(isBusiness) => form.set({ isBusiness })} />
-      <NotesAndReceipt id={id} vehicleId={vehicleId} extras={form.extras} onChange={form.changeExtras} placeholder="Any notes about this fillup…" />
+      <NotesAndFiles id={id} vehicleId={vehicleId} extras={form.extras} files={form.files} onChange={form.changeExtras} placeholder="Any notes about this fillup…" />
     </>
   );
 }

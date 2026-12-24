@@ -1,6 +1,7 @@
 import { ulid } from 'ulid';
 import { fillups as fillupRecords } from '../lib/records/fillups.js';
 import { maintenanceRecords } from '../lib/records/maintenance.js';
+import { renderReport } from '../lib/reportPdf.js';
 import { success } from '../lib/response.js';
 import { uploadObject, getPresignedDownloadUrl } from '../lib/s3.js';
 import { serve, type ApiRequest } from '../lib/serve.js';
@@ -43,10 +44,18 @@ function buildCsvRow(values: unknown[]): string {
   return values.map(escapeCsvField).join(',');
 }
 
-function getExportsBucket(): string {
-  const name = process.env.EXPORTS_BUCKET;
-  if (!name) throw new Error('Missing environment variable: EXPORTS_BUCKET');
-  return name;
+/** Store an export and return a URL that downloads it as `<vehicle>-<kind>.<extension>` */
+async function publish(
+  file: { kind: 'fillups' | 'maintenance' | 'report'; extension: 'csv' | 'pdf'; contentType: string; content: string | Uint8Array },
+  vehicle: { vehicleId: string; nickname: string },
+  userId: string,
+): Promise<string> {
+  const bucket = process.env.EXPORTS_BUCKET;
+  if (!bucket) throw new Error('Missing environment variable: EXPORTS_BUCKET');
+  const key = `exports/${userId}/${vehicle.vehicleId}/${file.kind}-${ulid()}.${file.extension}`;
+  await uploadObject(bucket, key, file.content, file.contentType);
+  const name = vehicle.nickname.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'vehicle';
+  return getPresignedDownloadUrl(bucket, key, `${name}-${file.kind}.${file.extension}`);
 }
 
 
@@ -59,7 +68,7 @@ const FILLUP_CSV_HEADERS = [
 ];
 
 async function exportFillups({ params: { vehicleId }, query: range, userId, requestId, log }: ApiRequest<'exportFillups'>) {
-  await requireVehicle(userId, vehicleId, 'read');
+  const { vehicle } = await requireVehicle(userId, vehicleId, 'read');
   log.info('Exporting fillups CSV');
 
   const fillups = await fetchFillups(vehicleId, range);
@@ -73,12 +82,7 @@ async function exportFillups({ params: { vehicleId }, query: range, userId, requ
     ]));
   }
 
-  const csv = rows.join('\n');
-  const bucket = getExportsBucket();
-  const key = `exports/${userId}/${vehicleId}/fillups-${ulid()}.csv`;
-
-  await uploadObject(bucket, key, csv, 'text/csv');
-  const downloadUrl = await getPresignedDownloadUrl(bucket, key);
+  const downloadUrl = await publish({ kind: 'fillups', extension: 'csv', contentType: 'text/csv', content: rows.join('\n') }, vehicle, userId);
 
   return success({ downloadUrl, recordCount: fillups.length }, requestId);
 }
@@ -92,7 +96,7 @@ const MAINTENANCE_CSV_HEADERS = [
 ];
 
 async function exportMaintenance({ params: { vehicleId }, query: range, userId, requestId, log }: ApiRequest<'exportMaintenance'>) {
-  await requireVehicle(userId, vehicleId, 'read');
+  const { vehicle } = await requireVehicle(userId, vehicleId, 'read');
   log.info('Exporting maintenance CSV');
 
   const records = await fetchMaintenance(vehicleId, range);
@@ -105,12 +109,7 @@ async function exportMaintenance({ params: { vehicleId }, query: range, userId, 
     ]));
   }
 
-  const csv = rows.join('\n');
-  const bucket = getExportsBucket();
-  const key = `exports/${userId}/${vehicleId}/maintenance-${ulid()}.csv`;
-
-  await uploadObject(bucket, key, csv, 'text/csv');
-  const downloadUrl = await getPresignedDownloadUrl(bucket, key);
+  const downloadUrl = await publish({ kind: 'maintenance', extension: 'csv', contentType: 'text/csv', content: rows.join('\n') }, vehicle, userId);
 
   return success({ downloadUrl, recordCount: records.length }, requestId);
 }
@@ -120,7 +119,7 @@ async function exportMaintenance({ params: { vehicleId }, query: range, userId, 
 
 async function exportReport({ params: { vehicleId }, body: range, userId, requestId, log }: ApiRequest<'exportReport'>) {
   const { vehicle } = await requireVehicle(userId, vehicleId, 'read');
-  log.info('Generating PDF report data');
+  log.info('Generating PDF report');
 
   const [history, services] = await Promise.all([fillupRecords.all(vehicleId), maintenanceRecords.all(vehicleId)]);
   const fillups = history.filter((f) => inPeriod(f.date, range));
@@ -152,14 +151,10 @@ async function exportReport({ params: { vehicleId }, body: range, userId, reques
       mpgOverTime: fillups.flatMap(({ date, mpg }) => (mpg == null ? [] : { date, mpg })),
       monthlySpending: monthlySpending(fillups),
     },
-    note: 'PDF rendering is handled client-side. Use this structured data to generate the PDF report.',
+    note: 'The PDF is at downloadUrl.',
   };
 
-  // Store the report JSON in S3 as well for later retrieval
-  const bucket = getExportsBucket();
-  const key = `exports/${userId}/${vehicleId}/report-${ulid()}.json`;
-  await uploadObject(bucket, key, JSON.stringify(reportData), 'application/json');
-  const downloadUrl = await getPresignedDownloadUrl(bucket, key);
+  const downloadUrl = await publish({ kind: 'report', extension: 'pdf', contentType: 'application/pdf', content: await renderReport(reportData) }, vehicle, userId);
 
   return success({ ...reportData, downloadUrl }, requestId);
 }
