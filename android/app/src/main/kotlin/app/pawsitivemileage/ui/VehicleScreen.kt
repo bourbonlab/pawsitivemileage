@@ -152,7 +152,7 @@ private fun FillupsTab(
                         Text(Format.mpg(f.mpg) + if (f.isPartialFill) " (partial)" else "")
                     }
                     Text("${Format.miles(f.odometerReading)} · ${Format.gallons(f.gallonsAdded)} · ${Format.money(f.currencySpent)}", style = MaterialTheme.typography.bodyMedium)
-                    listOfNotNull(f.stationName, if (f.receiptPhotoKey != null) "Receipt" else null, if (f.isBusiness) "Business" else null)
+                    listOfNotNull(f.stationName, fileCount(f.files().size), if (f.isBusiness) "Business" else null)
                         .takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), style = MaterialTheme.typography.bodySmall) }
                 }
             }
@@ -192,7 +192,7 @@ private fun MaintenanceTab(
                         Text(Format.money(m.cost))
                     }
                     Text("${m.datePerformed} · ${Format.miles(m.odometerAtService)}", style = MaterialTheme.typography.bodyMedium)
-                    listOfNotNull(m.stationName, if (m.receiptPhotoKey != null) "Receipt" else null)
+                    listOfNotNull(m.stationName, fileCount(m.files().size))
                         .takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" · "), style = MaterialTheme.typography.bodySmall) }
                 }
             }
@@ -244,9 +244,9 @@ fun describePending(op: PendingOp): String = when (op.kind) {
         ?.let { "${it.date} · ${Format.miles(it.odometerReading)} · ${Format.gallons(it.gallonsAdded)} · ${Format.money(it.currencySpent)}" } ?: "Fill-up"
     OpKind.MAINTENANCE_CREATE -> runCatching { ApiClient.json.decodeFromString(MaintenanceCreate.serializer(), op.body) }.getOrNull()
         ?.let { "${it.customTypeName ?: "Maintenance"} · ${it.datePerformed} · ${Format.money(it.cost)}" } ?: "Maintenance"
-    OpKind.FILLUP_RECEIPT -> "Receipt for a fill-up"
-    OpKind.MAINTENANCE_RECEIPT -> "Receipt for a maintenance record"
-} + if (op.attachmentPath != null && (op.kind == OpKind.FILLUP_CREATE || op.kind == OpKind.MAINTENANCE_CREATE)) " · with receipt" else ""
+    OpKind.FILLUP_RECEIPT -> "For a fill-up"
+    OpKind.MAINTENANCE_RECEIPT -> "For a maintenance record"
+} + fileCount(op.files.size)?.let { " · $it" }.orEmpty()
 
 @Composable
 private fun PendingRow(op: PendingOp, onDiscard: () -> Unit) {

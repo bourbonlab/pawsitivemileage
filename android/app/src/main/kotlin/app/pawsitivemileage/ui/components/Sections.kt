@@ -1,7 +1,6 @@
 package app.pawsitivemileage.ui.components
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,6 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -26,23 +27,31 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
-import app.pawsitivemileage.data.Attachment
 import app.pawsitivemileage.location.Locations
 import app.pawsitivemileage.location.Place
 import app.pawsitivemileage.media.Attachments
+import app.pawsitivemileage.media.RECORD_FILE_TYPES
+import app.pawsitivemileage.ui.FilesState
+import app.pawsitivemileage.ui.MAX_RECORD_FILES
 import app.pawsitivemileage.ui.PlaceFields
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Locale
 
 val DecimalKeyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal)
 val NumberKeyboard = KeyboardOptions(keyboardType = KeyboardType.Number)
@@ -104,72 +113,76 @@ fun LocationSection(
             if (place.lat != null && !busy) TextButton(onClick = { onChange(place.copy(lat = null, lng = null, address = "")) }) { Text("Clear") }
         }
         if (place.lat != null) {
-            Text(place.address.ifBlank { "%.5f, %.5f".format(place.lat, place.lng) }, style = MaterialTheme.typography.bodySmall)
+            Text("%.5f, %.5f".format(Locale.US, place.lat, place.lng), style = MaterialTheme.typography.bodySmall)
         }
         problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         Field(place.station, { onChange(place.copy(station = it)) }, "Station or shop")
+        Field(place.address, { onChange(place.copy(address = it)) }, "Address")
     }
 }
 
-/** What happens to the receipt when the form is saved */
-data class ReceiptState(
-    /** The receipt already on the record (URL to show), if any */
-    val existingUrl: String? = null,
-    val removeExisting: Boolean = false,
-    /** A new receipt picked or taken on this screen; uploaded with the save (queued if offline) */
-    val added: Attachment? = null,
-)
-
-/** Camera or file (photo/PDF) receipt picker, with a preview of what will be saved */
+/** The photos and documents on a record: what it has, what will be removed, and new ones from the camera or files */
 @Composable
-fun ReceiptSection(state: ReceiptState, onChange: (ReceiptState) -> Unit, attachments: Attachments) {
-    val context = LocalContext.current
+fun FilesSection(state: FilesState, onChange: (FilesState) -> Unit, attachments: Attachments) {
     val scope = rememberCoroutineScope()
+    val latest by rememberUpdatedState(state)
     var problem by remember { mutableStateOf<String?>(null) }
-    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    var importing by remember { mutableStateOf(false) }
+    // Survives the app being closed while the camera is open
+    var cameraUri by rememberSaveable { mutableStateOf<String?>(null) }
 
-    fun import(uri: Uri) = scope.launch {
+    fun import(uris: List<Uri>) = scope.launch {
         problem = null
-        runCatching { attachments.import(uri) }
-            .onSuccess { onChange(state.copy(added = it)) }
-            .onFailure { problem = it.message ?: "Couldn't use that file" }
+        importing = true
+        val room = latest.room
+        if (uris.size > room) problem = "A record can have at most $MAX_RECORD_FILES files"
+        for (uri in uris.take(room)) {
+            runCatching { attachments.import(uri) }
+                .onSuccess { onChange(latest.copy(added = latest.added + it)); withFrameNanos {} }
+                .onFailure { problem = it.message ?: "Couldn't use that file" }
+        }
+        importing = false
     }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) cameraUri?.let(::import) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::import) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) cameraUri?.let { import(listOf(it.toUri())) } }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> import(uris) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Receipt", style = MaterialTheme.typography.titleSmall)
-        val added = state.added
-        when {
-            added != null -> {
-                Preview(added.path.takeIf { added.contentType.startsWith("image/") }?.let { File(it) }, added.name)
-                TextButton(onClick = { File(added.path).delete(); onChange(state.copy(added = null)) }) { Text("Don't attach") }
-            }
-            state.existingUrl != null && !state.removeExisting -> {
-                Preview(state.existingUrl.takeUnless { it.endsWith(".pdf", ignoreCase = true) }, "Receipt attached")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, state.existingUrl.toUri())) }) { Text("View") }
-                    TextButton(onClick = { onChange(state.copy(removeExisting = true)) }) { Text("Remove") }
+        Text("Photos and documents", style = MaterialTheme.typography.titleSmall)
+        state.existing.forEach { file ->
+            val removed = file.key in state.removed
+            FileRow(file.name, file.url.takeIf { file.isImage }, if (removed) "Deleted when you save" else null) {
+                TextButton(onClick = { onChange(state.copy(removed = if (removed) state.removed - file.key else state.removed + file.key)) }) {
+                    Text(if (removed) "Undo" else "Remove")
                 }
             }
-            state.removeExisting -> TextButton(onClick = { onChange(state.copy(removeExisting = false)) }) { Text("Receipt will be removed · Undo") }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { cameraUri = attachments.newCameraUri(); camera.launch(cameraUri!!) }) { Text("Take photo") }
-            OutlinedButton(onClick = { picker.launch(arrayOf("image/*", "application/pdf")) }) { Text("Choose file") }
+        state.added.forEach { file ->
+            FileRow(file.name, file.path.takeIf { file.contentType.startsWith("image/") }?.let(::File), "New") {
+                TextButton(onClick = { File(file.path).delete(); onChange(state.copy(added = state.added - file)) }) { Text("Remove") }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            val enabled = !importing && state.room > 0
+            OutlinedButton(enabled = enabled, onClick = { attachments.newCameraUri().let { cameraUri = it.toString(); camera.launch(it) } }) { Text("Take photo") }
+            OutlinedButton(enabled = enabled, onClick = { picker.launch(RECORD_FILE_TYPES) }) { Text("Choose files") }
+            if (importing) CircularProgressIndicator(Modifier.size(24.dp))
         }
         problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
 }
 
 @Composable
-private fun Preview(model: Any?, caption: String) {
+private fun FileRow(name: String, image: Any?, note: String?, action: @Composable () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(8.dp)) {
-            if (model != null) {
-                AsyncImage(model = model, contentDescription = caption, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().height(180.dp))
+        Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (image != null) {
+                AsyncImage(image, null, contentScale = ContentScale.Crop, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)))
             }
-            Text(caption, style = MaterialTheme.typography.bodySmall)
+            Column(Modifier.weight(1f)) {
+                Text(name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                note?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+            }
+            action()
         }
     }
 }

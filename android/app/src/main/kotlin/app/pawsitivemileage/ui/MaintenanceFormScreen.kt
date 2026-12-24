@@ -40,9 +40,8 @@ import app.pawsitivemileage.ui.components.ConfirmDialog
 import app.pawsitivemileage.ui.components.ConflictDialog
 import app.pawsitivemileage.ui.components.DecimalKeyboard
 import app.pawsitivemileage.ui.components.Field
+import app.pawsitivemileage.ui.components.FilesSection
 import app.pawsitivemileage.ui.components.LocationSection
-import app.pawsitivemileage.ui.components.ReceiptSection
-import app.pawsitivemileage.ui.components.ReceiptState
 import kotlinx.coroutines.launch
 
 /** Add maintenance (queued, works offline) or edit it (`recordId`; needs a connection) */
@@ -59,7 +58,7 @@ fun MaintenanceFormScreen(
 ) {
     val current = remember(recordId) { recordId?.let(records::maintenanceRecord) }
     var form by remember { mutableStateOf(current?.let(MaintenanceForm::of) ?: MaintenanceForm()) }
-    var receipt by remember { mutableStateOf(ReceiptState(existingUrl = current?.receiptPhotoUrl)) }
+    var files by remember { mutableStateOf(FilesState(current?.files().orEmpty())) }
     var schemas by remember { mutableStateOf<List<MaintenanceSchema>>(emptyList()) }
     var problem by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -78,18 +77,22 @@ fun MaintenanceFormScreen(
         saving = true
         if (current == null) {
             form.toCreate()
-                .onSuccess { queue.addMaintenance(vehicleId, it, receipt.added); onDone() }
+                .onSuccess { queue.addMaintenance(vehicleId, it, files.added); onDone() }
                 .onFailure { problem = it.message }
         } else {
-            val keep = if (receipt.removeExisting) null else current.receiptPhotoKey
-            val update = form.toUpdate(keep).getOrElse { problem = it.message; saving = false; return@launch }
-            val unchanged = MaintenanceForm.of(current).toUpdate(current.receiptPhotoKey).getOrNull()
+            val update = form.toUpdate(files.keptKeys).getOrElse { problem = it.message; saving = false; return@launch }
+            val unchanged = MaintenanceForm.of(current).toUpdate(current.files().map { it.key }).getOrNull()
             val result = if (update == unchanged) SaveResult.Saved else runEdit { records.updateMaintenance(current, update) }
-            receipt.added?.let { queue.attachReceipt(OpKind.MAINTENANCE_RECEIPT, vehicleId, current.recordId, it) }
+            // New files are queued unless the save was refused as a conflict: they're added when there's a connection
+            val adding = files.added.isNotEmpty() && result != SaveResult.Conflict
+            if (adding) {
+                queue.attachFiles(OpKind.MAINTENANCE_RECEIPT, vehicleId, current.recordId, files.added)
+                files = files.copy(added = emptyList()) // saving again must not add them twice
+            }
             when (result) {
                 SaveResult.Saved -> onDone()
                 SaveResult.Conflict -> conflict = true
-                is SaveResult.Problem -> problem = result.message + if (receipt.added != null) " The new receipt will be attached when you're online." else ""
+                is SaveResult.Problem -> problem = result.message + if (adding) " The new files will be added when you're online." else ""
             }
         }
         saving = false
@@ -119,7 +122,7 @@ fun MaintenanceFormScreen(
                 nearbyStationName(here.lat, here.lng, records.stations(vehicleId))
             }
             HorizontalDivider()
-            ReceiptSection(receipt, { receipt = it }, attachments)
+            FilesSection(files, { files = it }, attachments)
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (current == null) Text("Saved on this device first, then sent when you're online.", style = MaterialTheme.typography.bodySmall)
             Button(onClick = { save() }, enabled = !saving, modifier = Modifier.fillMaxWidth()) { Text(if (saving) "Saving…" else "Save") }

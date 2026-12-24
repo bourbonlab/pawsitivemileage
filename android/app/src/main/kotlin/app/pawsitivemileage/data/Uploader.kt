@@ -14,7 +14,7 @@ import okhttp3.RequestBody.Companion.asRequestBody
 import java.io.File
 import java.io.IOException
 
-/** A receipt or photo prepared on the device (see Attachments) */
+/** A photo or document prepared on the device (see Attachments) */
 data class Attachment(val path: String, val contentType: String, val name: String)
 
 /** Uploads a file through a presigned S3 URL; returns the photo-bucket key to save on the record */

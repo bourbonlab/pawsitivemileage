@@ -8,12 +8,15 @@ import app.pawsitivemileage.data.OpKind
 import app.pawsitivemileage.data.OpQueue
 import app.pawsitivemileage.data.PendingOp
 import app.pawsitivemileage.data.PendingOpDao
+import app.pawsitivemileage.data.QueuedFile
+import app.pawsitivemileage.data.QueuedFiles
 import app.pawsitivemileage.data.Uploader
 import app.pawsitivemileage.sync.SyncOutcome
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.Dispatcher
@@ -43,7 +46,7 @@ class FakeDao : PendingOpDao {
     override suspend fun unsent() = rows.value.filter { it.failure == null }.sortedBy { it.createdAt }
     override suspend fun get(id: String) = rows.value.firstOrNull { it.id == id }
     override suspend fun countAttempt(id: String) = edit(id) { it.copy(attempts = it.attempts + 1) }
-    override suspend fun setUploadedKey(id: String, key: String) = edit(id) { it.copy(uploadedKey = key) }
+    override suspend fun setFiles(id: String, files: List<QueuedFile>) = edit(id) { it.copy(files = files) }
     override suspend fun markFailed(id: String, failure: String) = edit(id) { it.copy(failure = failure) }
     override suspend fun delete(id: String) { rows.value = rows.value.filterNot { it.id == id } }
     override suspend fun all() = rows.value
@@ -101,15 +104,20 @@ class OpQueueTest {
         dao = FakeDao()
         val client = ApiClient(server.url("/").toString(), "1.0.0", accessToken = { "t" })
         queue = OpQueue({ client }, dao, Uploader({ client }), scheduleSync = {}, now = { ++clock })
-        api.on("POST /v1/upload/presign", ok(200, """{"url":"${server.url("/s3/upload")}","key":"owner/$VID/receipt-photo/K1-receipt.jpg","expiresIn":300}"""))
+        api.on("POST /v1/upload/presign", presigned("K1"), presigned("K2"), presigned("K3"))
         api.on("PUT /s3/upload", MockResponse().setResponseCode(200))
     }
 
     @After
     fun tearDown() = server.shutdown()
 
-    private fun receipt(): Attachment {
-        val f = tmp.newFile("r.jpg").apply { writeBytes(ByteArray(2048) { 7 }) }
+    private fun key(id: String) = "owner/$VID/receipt-photo/$id-receipt.jpg"
+    private fun presigned(id: String) = ok(200, """{"url":"${server.url("/s3/upload")}","key":"${key(id)}","expiresIn":300}""")
+    private fun json(body: String) = ApiClient.json.parseToJsonElement(body).jsonObject
+    private fun keys(body: String, field: String = "receiptPhotoKeys") = json(body)[field]!!.jsonArray.map { it.jsonPrimitive.content }
+
+    private fun receipt(name: String = "r.jpg"): Attachment {
+        val f = tmp.newFile(name).apply { writeBytes(ByteArray(2048) { 7 }) }
         return Attachment(f.absolutePath, "image/jpeg", "receipt.jpg")
     }
 
@@ -126,27 +134,26 @@ class OpQueueTest {
     }
 
     @Test
-    fun `a receipt is uploaded first, its key sent with the create, and the local file deleted`() = runTest {
-        val r = receipt()
-        queue.addFillup(VID, fillup, r)
+    fun `files are uploaded first, their keys sent with the create in order, and the local files deleted`() = runTest {
+        val files = listOf(receipt(), receipt("s.jpg"))
+        queue.addFillup(VID, fillup, files)
         api.on("POST /v1/vehicles/$VID/fillups", ok(201, fillupJson(FID, "2026-10-21")))
         queue.sync()
-        val presign = ApiClient.json.parseToJsonElement(api.calls("POST /v1/upload/presign").single().second).jsonObject
+        val presign = json(api.calls("POST /v1/upload/presign").first().second)
         assertEquals("receipt-photo", presign["uploadType"]!!.jsonPrimitive.content)
         assertEquals("image/jpeg", presign["contentType"]!!.jsonPrimitive.content)
         assertEquals(2048.0, presign["fileSize"]!!.jsonPrimitive.content.toDouble(), 0.0)
-        assertEquals("image/jpeg", api.calls("PUT /s3/upload").single().first.getHeader("Content-Type"))
-        val created = ApiClient.json.parseToJsonElement(api.calls("POST /v1/vehicles/$VID/fillups").single().second).jsonObject
-        assertEquals("owner/$VID/receipt-photo/K1-receipt.jpg", created["receiptPhotoKey"]!!.jsonPrimitive.content)
-        assertFalse(File(r.path).exists())
+        assertEquals("image/jpeg", api.calls("PUT /s3/upload").first().first.getHeader("Content-Type"))
+        assertEquals(listOf(key("K1"), key("K2")), keys(api.calls("POST /v1/vehicles/$VID/fillups").single().second))
+        files.forEach { assertFalse(File(it.path).exists()) }
     }
 
     @Test
     fun `when the create fails after the upload, the retry reuses the uploaded key instead of uploading again`() = runTest {
-        val id = queue.addMaintenance(VID, maintenance, receipt())
+        val id = queue.addMaintenance(VID, maintenance, listOf(receipt()))
         api.on("POST /v1/vehicles/$VID/maintenance", MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START), ok(201, maintenanceJson(RID)))
         assertTrue(queue.sync())
-        assertEquals("owner/$VID/receipt-photo/K1-receipt.jpg", dao.rows.value.single { it.id == id }.uploadedKey)
+        assertEquals(key("K1"), dao.rows.value.single { it.id == id }.files.single().uploadedKey)
         assertFalse(queue.sync())
         assertEquals(1, api.calls("PUT /s3/upload").size)
         assertEquals(1, api.calls("POST /v1/upload/presign").size)
@@ -154,12 +161,25 @@ class OpQueueTest {
     }
 
     @Test
-    fun `attaching a receipt to an existing record sends only receiptPhotoKey`() = runTest {
-        queue.attachReceipt(OpKind.FILLUP_RECEIPT, VID, FID, receipt())
+    fun `when an upload fails, the retry uploads only the files that are left`() = runTest {
+        queue.addFillup(VID, fillup, listOf(receipt(), receipt("s.jpg")))
+        api.on("PUT /s3/upload", MockResponse().setResponseCode(200), MockResponse().setResponseCode(503), MockResponse().setResponseCode(200))
+        api.on("POST /v1/vehicles/$VID/fillups", ok(201, fillupJson(FID, "2026-10-21")))
+        assertTrue(queue.sync())
+        assertEquals(listOf(key("K1"), null), dao.rows.value.single().files.map { it.uploadedKey })
+        assertFalse(queue.sync())
+        assertEquals(3, api.calls("PUT /s3/upload").size)
+        assertEquals(listOf(key("K1"), key("K3")), keys(api.calls("POST /v1/vehicles/$VID/fillups").single().second))
+    }
+
+    @Test
+    fun `adding files to an existing record sends only addReceiptPhotoKeys`() = runTest {
+        queue.attachFiles(OpKind.FILLUP_RECEIPT, VID, FID, listOf(receipt(), receipt("s.jpg")))
         api.on("PUT /v1/vehicles/$VID/fillups/$FID", ok(200, fillupJson(FID, "2026-10-21")))
         assertFalse(queue.sync())
-        val body = ApiClient.json.parseToJsonElement(api.calls("PUT /v1/vehicles/$VID/fillups/$FID").single().second).jsonObject
-        assertEquals(setOf("receiptPhotoKey"), body.keys) // nothing else is cleared
+        val body = api.calls("PUT /v1/vehicles/$VID/fillups/$FID").single().second
+        assertEquals(setOf("addReceiptPhotoKeys"), json(body).keys) // nothing else is cleared or replaced
+        assertEquals(listOf(key("K1"), key("K2")), keys(body, "addReceiptPhotoKeys"))
     }
 
     @Test
@@ -179,7 +199,7 @@ class OpQueueTest {
     @Test
     fun `gives up after MAX_ATTEMPTS transient failures, and discarding deletes the local file`() = runTest {
         val r = receipt()
-        val id = queue.addFillup(VID, fillup, r)
+        val id = queue.addFillup(VID, fillup, listOf(r))
         dao.rows.value = dao.rows.value.map { it.copy(attempts = OpQueue.MAX_ATTEMPTS - 1) }
         api.on("POST /v1/upload/presign", MockResponse().setResponseCode(503).setBody("{}"))
         assertFalse(queue.sync())
@@ -212,10 +232,19 @@ class OpQueueClearTest {
         val client = ApiClient("http://localhost/", "1.0.0", accessToken = { "t" })
         val queue = OpQueue({ client }, dao, Uploader({ client }), scheduleSync = {})
         val file = tmp.newFile("r.jpg")
-        queue.addFillup(VID, FillupCreate("2026-10-21", 1.0, 1.0, 1.0), Attachment(file.absolutePath, "image/jpeg", "r.jpg"))
+        queue.addFillup(VID, FillupCreate("2026-10-21", 1.0, 1.0, 1.0), listOf(Attachment(file.absolutePath, "image/jpeg", "r.jpg")))
         queue.addMaintenance(VID, MaintenanceCreate("2026-10-21", 1.0, 0.0, customTypeName = "x"))
         queue.clear()
         assertTrue(dao.rows.value.isEmpty())
         assertFalse(file.exists())
+    }
+}
+
+class QueuedFilesTest {
+    @Test
+    fun `the file list survives being stored`() {
+        val files = listOf(QueuedFile("/a/1.jpg", "image/jpeg", "receipt.jpg", "owner/v/receipt-photo/K1-receipt.jpg"), QueuedFile("/a/2.pdf", "application/pdf", "invoice.pdf"))
+        assertEquals(files, QueuedFiles.fromJson(QueuedFiles.toJson(files)))
+        assertEquals(emptyList<QueuedFile>(), QueuedFiles.fromJson("[]"))
     }
 }

@@ -6,11 +6,15 @@ import app.pawsitivemileage.location.distanceMeters
 import app.pawsitivemileage.location.nearbyStationName
 import app.pawsitivemileage.media.fitWithin
 import app.pawsitivemileage.media.uploadTypeFor
+import app.pawsitivemileage.ui.FilesState
 import app.pawsitivemileage.ui.FillupForm
 import app.pawsitivemileage.ui.MaintenanceForm
 import app.pawsitivemileage.ui.MaintenanceType
 import app.pawsitivemileage.ui.PlaceFields
+import app.pawsitivemileage.ui.RecordFile
 import app.pawsitivemileage.ui.VehicleForm
+import app.pawsitivemileage.ui.fileCount
+import app.pawsitivemileage.ui.files
 import app.pawsitivemileage.ui.reminderText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -31,18 +35,18 @@ class FormsTest {
     }
 
     @Test
-    fun `fill-up edits round-trip, clear emptied fields, and keep or remove the receipt`() {
-        val f = ApiClientTestData.fillup().copy(stationName = "Shell", receiptPhotoKey = "k", notes = "n")
+    fun `fill-up edits round-trip, clear emptied fields, and keep or remove files`() {
+        val f = ApiClientTestData.fillup().copy(stationName = "Shell", receiptPhotoKeys = listOf("k", "l"), notes = "n")
         val form = FillupForm.of(f)
         assertEquals("41.20", form.cost)
         assertEquals("52310", form.odometer)
-        val kept = form.toUpdate("k").getOrThrow()
-        assertEquals("k", kept.receiptPhotoKey)
+        val kept = form.toUpdate(FilesState(f.files(), removed = setOf("k")).keptKeys).getOrThrow()
+        assertEquals(listOf("l"), kept.receiptPhotoKeys)
         assertEquals("Shell", kept.stationName)
-        val cleared = form.copy(notes = "", place = form.place.copy(station = "")).toUpdate(null).getOrThrow()
+        val cleared = form.copy(notes = "", place = form.place.copy(station = "")).toUpdate(emptyList()).getOrThrow()
         assertNull(cleared.notes)
         assertNull(cleared.stationName)
-        assertNull(cleared.receiptPhotoKey)
+        assertEquals(emptyList<String>(), cleared.receiptPhotoKeys)
     }
 
     @Test
@@ -58,6 +62,24 @@ class FormsTest {
     }
 
     @Test
+    fun `a record's files come from the list, or the single key in older offline copies`() {
+        val base = "owner/$VID/receipt-photo"
+        val f = ApiClientTestData.fillup().copy(receiptPhotoKeys = listOf("$base/01KS5M8EYJ5VP2GYMBBEQZ5VPH-front.jpg", "$base/invoice.pdf"), receiptPhotoUrls = listOf("u1", "u2"))
+        assertEquals(listOf("front.jpg" to true, "invoice.pdf" to false), f.files().map { it.name to it.isImage })
+        assertEquals(listOf("u1", "u2"), f.files().map { it.url })
+        assertEquals(listOf(RecordFile("k", "u")), f.copy(receiptPhotoKeys = null, receiptPhotoUrls = null, receiptPhotoKey = "k", receiptPhotoUrl = "u").files())
+        assertEquals(17, FilesState(f.files(), removed = setOf("$base/invoice.pdf"), added = List(2) { app.pawsitivemileage.data.Attachment("p$it", "image/jpeg", "n") }).room)
+        assertEquals(listOf(null, "1 file", "3 files"), listOf(0, 1, 3).map(::fileCount))
+    }
+
+    @Test
+    fun `editing an older maintenance record keeps its free-text location as the address`() {
+        val r = app.pawsitivemileage.api.ApiClient.json.decodeFromString(app.pawsitivemileage.api.generated.models.MaintenanceRecord.serializer(), maintenanceJson(RID)).copy(location = "Bob's Garage")
+        assertEquals("Bob's Garage", MaintenanceForm.of(r).toUpdate(emptyList()).getOrThrow().address)
+        assertEquals("1 Main St", MaintenanceForm.of(r.copy(address = "1 Main St")).place.address)
+    }
+
+    @Test
     fun `vehicle form checks the basics and year range`() {
         val ok = VehicleForm("Daily", "2019", "Subaru", "Outback", tankSize = "18.5")
         assertEquals(18.5, ok.toCreate().getOrThrow().tankSize!!, 0.0)
@@ -67,9 +89,10 @@ class FormsTest {
     }
 
     @Test
-    fun `attachments become JPEG or PDF and are scaled to fit`() {
+    fun `photos become JPEG, documents are kept, anything else is refused, and photos are scaled to fit`() {
         assertEquals("image/jpeg", uploadTypeFor("image/heic"))
         assertEquals("application/pdf", uploadTypeFor("application/pdf"))
+        assertEquals("application/msword", uploadTypeFor("application/msword"))
         assertNull(uploadTypeFor("text/plain"))
         assertEquals(2560 to 1920, fitWithin(4032, 3024, 2560))
         assertEquals(800 to 600, fitWithin(800, 600, 2560))

@@ -18,11 +18,19 @@ import java.util.UUID
 /** The API's upload limit (PresignRequest.fileSize) */
 const val MAX_UPLOAD_BYTES = 10L * 1024 * 1024
 
-/** How a picked file is stored for upload: images become JPEG, PDFs are kept, anything else is refused */
+private const val DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+/** Documents that are uploaded as they are, with their file extension */
+private val DOCUMENTS = mapOf("application/pdf" to "pdf", "application/msword" to "doc", DOCX to "docx")
+
+/** What the file picker offers for a record */
+val RECORD_FILE_TYPES = arrayOf("image/*") + DOCUMENTS.keys
+
+/** How a picked file is stored for upload: images become JPEG, PDF and Word files are kept, anything else is refused */
 fun uploadTypeFor(mimeType: String?): String? = when {
     mimeType == null -> null
     mimeType.startsWith("image/") -> "image/jpeg"
-    mimeType == "application/pdf" -> "application/pdf"
+    mimeType in DOCUMENTS -> mimeType
     else -> null
 }
 
@@ -35,7 +43,7 @@ fun fitWithin(width: Int, height: Int, maxEdge: Int): Pair<Int, Int> {
 }
 
 /**
- * Receipts and photos picked or taken on the device, copied into app storage so they survive
+ * Photos and documents picked or taken on the device, copied into app storage so they survive
  * until uploaded (the queue holds the path). Photos are re-encoded as JPEG, at most 2560 px on
  * the long edge, which keeps receipts readable and well under the 10 MB limit.
  */
@@ -51,11 +59,11 @@ class Attachments(private val context: Context) {
     suspend fun import(uri: Uri): Attachment = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         val mime = resolver.getType(uri) ?: if (uri.path?.endsWith(".jpg") == true) "image/jpeg" else null
-        val type = uploadTypeFor(mime) ?: throw IllegalArgumentException("Choose a photo or a PDF")
+        val type = uploadTypeFor(mime) ?: throw IllegalArgumentException("Choose a photo, a PDF or a Word document")
         // Camera shots come from our FileProvider with a random name; call them what they are
         val fromCamera = uri.authority == "${context.packageName}.files"
         val baseName = if (fromCamera) "receipt-${java.time.LocalDate.now()}" else displayName(uri)?.substringBeforeLast('.')?.ifBlank { null } ?: "receipt"
-        val out = File(dir, "${UUID.randomUUID()}.${if (type == "image/jpeg") "jpg" else "pdf"}")
+        val out = File(dir, "${UUID.randomUUID()}.${DOCUMENTS[type] ?: "jpg"}")
         if (type == "image/jpeg") {
             val bitmap = decode(uri)
             val (w, h) = fitWithin(bitmap.width, bitmap.height, 2560)
