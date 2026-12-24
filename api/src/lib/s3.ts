@@ -137,14 +137,14 @@ export async function deleteObject(bucket: string, key: string): Promise<void> {
   await getS3Client().send(command);
 }
 
-/** Delete a receipt no record refers to any more. Failing leaves a harmless orphaned file. */
-export async function deleteReceipt(key: string, log: { info(m: string): void; error(m: string, err?: unknown): void }): Promise<void> {
+/** Delete an upload nothing refers to any more. A failure is logged, not thrown: the change that made it unused stands. */
+export async function deleteUnusedUpload(key: string, log: { info(m: string): void; error(m: string, err?: unknown): void }): Promise<void> {
   const bucket = process.env.PHOTOS_BUCKET;
   if (!bucket) return;
   try {
     await deleteObject(bucket, key);
-    log.info(`Deleted receipt photo ${key} from S3`);
+    log.info(`Deleted unused upload ${key} from S3`);
   } catch (err) {
-    log.error('Failed to delete receipt photo from S3', err);
+    log.error('Failed to delete unused upload from S3', err);
   }
 }

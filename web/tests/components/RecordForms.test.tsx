@@ -228,6 +228,7 @@ it('a failed delete is shown', async () => {
   api.deleteFillup.mockRejectedValue(new ApiError(500, 'INTERNAL_ERROR', 'Internal server error'));
   open(`/vehicles/${V}?tab=fillups`);
   await userEvent.click((await screen.findAllByRole('button', { name: /Delete fillup/ }))[0]);
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong');
 });
 

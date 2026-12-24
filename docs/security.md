@@ -21,7 +21,7 @@ How the deployed app is protected, and the [accepted risks and open items](#acce
 ## Input
 
 - **Request bodies** are limited to 64 KB (`parseBody()`), and validated against the API contract: required fields, types, ranges, coordinates, dates and text lengths. A few text fields have no length limit of their own, only the body limit: vehicle nickname and fuel type, and a maintenance record's location, station name and address.
-- **CSV imports** must be the vehicle owner's own `csv-import` upload for that vehicle, and at most 10 MB, checked before the file is read. Every row must meet the contract's length limits; a row that doesn't is skipped with the reason.
+- **CSV imports** must be the vehicle owner's own `csv-import` upload for that vehicle, and at most 10 MB, checked before the file is read. Every row must meet the contract's length limits; a row that doesn't is skipped with the reason. The file is deleted once every valid row is stored.
 - **CSV exports** prefix text that a spreadsheet would run as a formula (starting with `=`, `+`, `-`, `@`, tab or carriage return) with a single quote.
 - **Throttling:** API Gateway allows 50 requests per second with a burst of 100, across all users.
 
@@ -31,6 +31,7 @@ How the deployed app is protected, and the [accepted risks and open items](#acce
 - **Keys** are built by the API as `{ownerUserId}/{vehicleId}/{uploadType}/{ulid}-{filename}` with a sanitized filename. A photo or receipt key submitted on a record must be under that vehicle's own prefix, so a record can't point at, or later delete, another user's file.
 - **Buckets** block all public access and use S3-managed encryption. CloudFront reads them through Origin Access Control.
 - **Exports** are downloaded through presigned URLs and deleted after 7 days.
+- **Unused files** are deleted: a record's files with the record, files taken off a record, and a vehicle photo that is replaced or removed. This happens only after the change is saved; if S3 refuses, the failure is logged and the file stays until the account is deleted. CloudFront may keep serving a copy of a deleted photo that was viewed recently, for up to a day.
 
 ## Web
 

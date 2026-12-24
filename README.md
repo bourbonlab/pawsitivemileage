@@ -72,7 +72,8 @@ Live at **[pawsitivemileage.app](https://pawsitivemileage.app)**, with an [Andro
 **Data Import & Recalculation**
 - Import Fuelly CSV exports (fuelups and maintenance) via S3 presigned upload
 - CSV parsing with field mapping, validation, and skip logic for invalid rows
-- Fillup and maintenance imports allow multiple entries per day (no duplicate filtering)
+- Fillup and maintenance imports allow multiple entries per day, so there is no duplicate filtering: importing a file twice adds its entries twice
+- The uploaded CSV is deleted once every valid row is stored
 - Bulk metrics recalculation for all fillups on a vehicle
 - Import result summary (imported, skipped, errors)
 
@@ -209,6 +210,7 @@ pawsitivemileage/
 │   │   │   ├── AppVersion.tsx      # Footer release version (/version.json) and Android APK link (/downloads/android.json)
 │   │   │   ├── VehicleCard.tsx, FillupList.tsx, MaintenanceList.tsx, DetailPeekDialog.tsx
 │   │   │   ├── FillupFields.tsx, MaintenanceFields.tsx, RecordFields.tsx, VehicleFields.tsx  # Form fields shared by add and edit
+│   │   │   ├── DeleteRecordDialog.tsx  # Asks before a record and its files are deleted
 │   │   │   ├── SaveError.tsx       # Why a save was refused, shown in the form
 │   │   │   ├── FillupMap.tsx, LocationPicker.tsx  # Fill-ups on a Leaflet map; current location or typed address
 │   │   │   ├── ReminderBanner.tsx  # Upcoming maintenance alerts
@@ -797,7 +799,7 @@ Each API route group maps to a dedicated Lambda function (13 in all). All functi
 | maintenanceCrud | `maintenanceCrud.ts` | Maintenance CRUD, reminder calculation | Maintenance (RW), Fillups (R), Vehicles (R), Schemas (R), Users (R), Sharing (R), Idempotency (RW) | Photos (RW) |
 | analytics | `analytics.ts` | Dashboard metrics, YoY comparison, summary cards | Fillups (R), Maintenance (R), Vehicles (R), Users (R), Sharing (R) | — |
 | exportData | `exportData.ts` | CSV exports and the JSON report | Fillups (R), Maintenance (R), Vehicles (R), Users (R), Sharing (R) | Exports (RW) |
-| importData | `importData.ts` | Fuelly CSV import (fuelups + maintenance), metrics recalculation | Fillups (RW), Maintenance (RW), Vehicles (R), Users (R), Sharing (R) | Photos (R) |
+| importData | `importData.ts` | Fuelly CSV import (fuelups + maintenance), metrics recalculation | Fillups (RW), Maintenance (RW), Vehicles (R), Users (R), Sharing (R) | Photos (R; delete CSV imports) |
 | presignUrl | `presignUrl.ts` | S3 presigned URL generation for uploads | Vehicles (R), Users (R), Sharing (R) | Photos (R/Put) |
 | sharingCrud | `sharingCrud.ts` | Vehicle sharing CRUD, shared vehicle listing | Sharing (RW), Vehicles (R), Users (R), Idempotency (RW) | — |
 | adminUsers | `adminUsers.ts` | User listing, admin role toggle | Users (RW), Vehicles (R), Fillups (R) | — |

@@ -12,6 +12,7 @@ type Statement = { Action: string | string[]; Resource: unknown };
 
 describe('Lambda permissions', () => {
   let statements: (lambda: string, table: string) => string[];
+  let allStatements: (lambda: string) => Statement[];
 
   beforeAll(() => {
     const app = new cdk.App({
@@ -32,10 +33,11 @@ describe('Lambda permissions', () => {
     const template = Template.fromStack(new ApiStack(app, 'Api', { config, env, authStack, databaseStack, storageStack }));
 
     const policies = Object.entries(template.findResources('AWS::IAM::Policy'));
-    /** DynamoDB actions a function's role has on a table, e.g. ('maintenanceCrud', 'Fillups') */
-    statements = (lambda, table) => policies
+    allStatements = (lambda) => policies
       .filter(([id]) => id.startsWith(`${lambda}Fn`))
-      .flatMap(([, policy]) => policy.Properties.PolicyDocument.Statement as Statement[])
+      .flatMap(([, policy]) => policy.Properties.PolicyDocument.Statement as Statement[]);
+    /** DynamoDB actions a function's role has on a table, e.g. ('maintenanceCrud', 'Fillups') */
+    statements = (lambda, table) => allStatements(lambda)
       .filter(({ Resource }) => JSON.stringify(Resource).includes(`${table}Table`))
       .flatMap(({ Action }) => Action);
   });
@@ -52,4 +54,11 @@ describe('Lambda permissions', () => {
       expect(statements(lambda, table)).toEqual(expect.arrayContaining(['dynamodb:Query', 'dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem']));
     },
   );
+
+  it('importData can delete imported CSVs, but no photos', () => {
+    const deletes = allStatements('importData').filter(({ Action }) => [Action].flat().some((a) => a.startsWith('s3:Delete')));
+    expect(deletes).toHaveLength(1);
+    expect([deletes[0].Resource].flat()).toHaveLength(1);
+    expect(JSON.stringify(deletes[0].Resource)).toContain('/*/csv-import/*"');
+  });
 });
