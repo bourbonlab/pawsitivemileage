@@ -1,9 +1,12 @@
 #!/usr/bin/env npx tsx
 /**
  * Live contract conformance check (#16): calls every read endpoint in an environment as each
- * migrated user, via direct Lambda invocation like parity-check, and validates each response
+ * user in the mapping file, by invoking the Lambdas directly, and validates each response
  * against its schema in @pawsitivemileage/contracts. It checks the status and the
  * `{ data, requestId }` envelope.
+ *
+ * The mapping is `{ users: [{ email, newSub }] }`, by default
+ * ~/.pawsitivemileage-migration/<env>-user-map.json (--mapping for another file).
  *
  * Strict about fields: anything the contract doesn't declare is a failure (--allow-undeclared
  * skips that, e.g. for an environment still running a build from before #20).
