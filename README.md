@@ -209,6 +209,7 @@ pawsitivemileage/
 │   │   │   ├── AppVersion.tsx      # Footer release version (/version.json) and Android APK link (/downloads/android.json)
 │   │   │   ├── VehicleCard.tsx, FillupList.tsx, MaintenanceList.tsx, DetailPeekDialog.tsx
 │   │   │   ├── FillupFields.tsx, MaintenanceFields.tsx, RecordFields.tsx, VehicleFields.tsx  # Form fields shared by add and edit
+│   │   │   ├── DeleteRecordDialog.tsx  # Asks before a record and its files are deleted
 │   │   │   ├── SaveError.tsx       # Why a save was refused, shown in the form
 │   │   │   ├── FillupMap.tsx, LocationPicker.tsx  # Fill-ups on a Leaflet map; current location or typed address
 │   │   │   ├── ReminderBanner.tsx  # Upcoming maintenance alerts

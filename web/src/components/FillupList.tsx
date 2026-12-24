@@ -4,6 +4,7 @@ import { usePagination } from '@/lib/use-pagination';
 import { PaginationControls } from '@/components/PaginationControls';
 import { DetailPeekDialog } from '@/components/DetailPeekDialog';
 import type { DetailPeekData } from '@/components/DetailPeekDialog';
+import { DeleteRecordDialog } from '@/components/DeleteRecordDialog';
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table';
@@ -33,6 +34,7 @@ export function FillupList({ fillups, vehicleId, onDelete, isDeleting, readOnly 
   const [sortAsc, setSortAsc] = useState(false);
   const [editingFillup, setEditingFillup] = useState<Fillup | null>(null);
   const [peekingFillup, setPeekingFillup] = useState<Fillup | null>(null);
+  const [deletingFillup, setDeletingFillup] = useState<Fillup | null>(null);
 
   function buildPeekData(f: Fillup): DetailPeekData {
     const badges: DetailPeekData['badges'] = [];
@@ -94,7 +96,7 @@ export function FillupList({ fillups, vehicleId, onDelete, isDeleting, readOnly 
             variant="ghost"
             size="icon"
             className="size-8 text-destructive hover:text-destructive"
-            onClick={(e) => { e.stopPropagation(); onDelete(f.fillupId); }}
+            onClick={(e) => { e.stopPropagation(); setDeletingFillup(f); }}
             disabled={isDeleting}
             aria-label={`Delete fillup from ${new Date(f.date + 'T00:00:00').toLocaleDateString()}`}
           >
@@ -219,6 +221,16 @@ export function FillupList({ fillups, vehicleId, onDelete, isDeleting, readOnly 
 
       {editingFillup && (
         <EditFillupDialog fillup={editingFillup} vehicleId={vehicleId} onClose={() => setEditingFillup(null)} />
+      )}
+
+      {deletingFillup && (
+        <DeleteRecordDialog
+          title="Delete this fillup?"
+          description={`${new Date(deletingFillup.date + 'T00:00:00').toLocaleDateString()}, ${deletingFillup.gallonsAdded.toFixed(3)} gal, $${deletingFillup.currencySpent.toFixed(2)}. Metrics for later fillups are recalculated.`}
+          fileCount={deletingFillup.receiptPhotoKeys?.length ?? 0}
+          onConfirm={() => onDelete(deletingFillup.fillupId)}
+          onClose={() => setDeletingFillup(null)}
+        />
       )}
 
       <DetailPeekDialog

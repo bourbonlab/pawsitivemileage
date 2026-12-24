@@ -3,6 +3,7 @@ import { ArrowUpDown, Trash2, Pencil, Wrench, Loader2, Eye } from 'lucide-react'
 import { DetailPeekDialog } from '@/components/DetailPeekDialog';
 import { AttachmentHints } from '@/components/FillupList';
 import type { DetailPeekData } from '@/components/DetailPeekDialog';
+import { DeleteRecordDialog } from '@/components/DeleteRecordDialog';
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table';
@@ -34,6 +35,7 @@ export function MaintenanceList({ records, vehicleId, onDelete, isDeleting, read
   const [sortAsc, setSortAsc] = useState(false);
   const [editingRecord, setEditingRecord] = useState<MaintenanceRecord | null>(null);
   const [peekingRecord, setPeekingRecord] = useState<MaintenanceRecord | null>(null);
+  const [deletingRecord, setDeletingRecord] = useState<MaintenanceRecord | null>(null);
 
   function buildPeekData(r: MaintenanceRecord): DetailPeekData {
     return {
@@ -137,7 +139,7 @@ export function MaintenanceList({ records, vehicleId, onDelete, isDeleting, read
                         variant="ghost"
                         size="icon"
                         className="size-8 text-destructive hover:text-destructive"
-                        onClick={(e) => { e.stopPropagation(); onDelete(r.recordId); }}
+                        onClick={(e) => { e.stopPropagation(); setDeletingRecord(r); }}
                         disabled={isDeleting}
                         aria-label={`Delete maintenance from ${new Date(r.datePerformed + 'T00:00:00').toLocaleDateString()}`}
                       >
@@ -162,6 +164,16 @@ export function MaintenanceList({ records, vehicleId, onDelete, isDeleting, read
 
       {editingRecord && (
         <EditMaintenanceDialog record={editingRecord} vehicleId={vehicleId} onClose={() => setEditingRecord(null)} />
+      )}
+
+      {deletingRecord && (
+        <DeleteRecordDialog
+          title="Delete this maintenance record?"
+          description={`${deletingRecord.schemaName || deletingRecord.customTypeName || 'Maintenance'}, ${new Date(deletingRecord.datePerformed + 'T00:00:00').toLocaleDateString()}, $${deletingRecord.cost.toFixed(2)}.`}
+          fileCount={deletingRecord.receiptPhotoKeys?.length ?? 0}
+          onConfirm={() => onDelete(deletingRecord.recordId)}
+          onClose={() => setDeletingRecord(null)}
+        />
       )}
 
       <DetailPeekDialog
