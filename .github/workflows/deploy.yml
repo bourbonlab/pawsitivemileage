@@ -12,7 +12,7 @@ on:
   push:
     branches: [main]
     # Docs-only pushes don't deploy or release; they ship with the next release. Android changes
-    # do deploy: production publishes the signed APK for download (until the app is on Google Play).
+    # do deploy: production publishes the signed APK for download.
     # Keep this list in step with the docs-only check in pr-title.yml.
     paths-ignore:
       - '**.md'

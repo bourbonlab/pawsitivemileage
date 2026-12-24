@@ -1,19 +1,28 @@
 # PawsitiveMileage for Android
 
-Native Android app (Kotlin, Jetpack Compose) for PawsitiveMileage. It talks to the same `/v1` API as the web app and `pm` ([API reference](../docs/api-reference.md)), through a client generated from the API contract. Until it's on Google Play, the signed production APK is published with every production deploy and linked from the footer of https://pawsitivemileage.app.
+Native Android app (Kotlin, Jetpack Compose) for PawsitiveMileage. It talks to the same `/v1` API as the web app and `pm` ([API reference](../docs/api-reference.md)), through a client generated from the API contract. It's on Google Play, and the signed production APK is also published with every production deploy and linked from the footer of https://pawsitivemileage.app.
 
 ## What it does
 
 - **Sign in with Google** through the Cognito Hosted UI in a Custom Tab (authorization code + PKCE, [AppAuth](https://github.com/openid/AppAuth-Android)). The Hosted UI domain, the Android client ID and its redirect URI come from `GET /v1/meta`, so only the API URL is built in.
-- **Garage**: your vehicles (archived ones behind "Show archived") and vehicles shared with you, with who shared them. Add a vehicle; owners edit details, set a photo, and archive or unarchive.
-- **Shared vehicles** follow the share's permission: read-only shares are view-only; fuel, maintenance and full shares can add and edit fill-ups and maintenance. Vehicle details stay with the owner.
-- **Fill-ups and maintenance** in two tabs, newest first, 20 per page (`limit`/`cursor`/`order=desc`), with maintenance reminders on top. Tap a record to edit or delete it.
-- **Add records online or not.** New fill-ups, maintenance and receipts go to a Room queue first. A WorkManager job sends them when there's a network, using the entry's ID as the `Idempotency-Key`, so retries and restarts never record anything twice. An entry the API rejects stays in the list, marked, until you discard it.
-- **Receipts** from the camera or a file (photo or PDF): images are re-encoded as JPEG (at most 2560 px), PDFs kept as-is, 10 MB limit. They're uploaded through a presigned URL before the record is created, or attached to an existing record afterwards, and work offline like everything else in the queue.
-- **Location**: "Use my location" saves GPS coordinates and the street address (the phone's built-in geocoder; no Google Play Services or API key). The station name is pre-filled from your nearest earlier stop within 200 m.
+- **Garage**: your vehicles (archived ones behind "Show archived") and vehicles shared with you, with who shared them. Each shows its odometer, average MPG, last fill-up and most urgent service. Add a vehicle; owners edit details, set or remove a photo, and archive or unarchive.
+- **Shared vehicles** follow the share's permission: read-only shares are view-only; fuel, maintenance and full shares can add and edit fill-ups and maintenance; full shares can also import and recalculate. Vehicle details and sharing stay with the owner.
+- **Dash**, the vehicle's first tab: odometer, gauges for the latest figures, the fuel economy trend, service coming up and the latest fill-ups.
+- **Fill-ups and maintenance** in their own tabs, newest first or sorted by any field, with maintenance reminders on top. Fill-ups with a location also show on a map. The lists load whole, because the dash, sorting and the map need every record.
+- **Record details**: every field, the files, and a map of where it was; from there, edit or delete. People with a read-only share see the same details.
+- **Metrics preview**: MPG, miles and cost per mile appear while you enter a fill-up, worked out as the API does.
+- **Add records online or not.** New fill-ups, maintenance and their files go to a Room queue first. A WorkManager job sends them when there's a network, using the entry's ID as the `Idempotency-Key`, so retries and restarts never record anything twice. An entry the API rejects stays in the list, marked, until you discard it.
+- **Photos and documents**, up to 20 per record, from the camera or files (several at once): images are re-encoded as JPEG (at most 2560 px), PDF and Word files kept as-is, 10 MB each. They're uploaded through a presigned URL before the record is created, or attached to an existing record afterwards, and work offline like everything else in the queue.
+- **Location**: "Use my location" saves GPS coordinates and the street address (the phone's built-in geocoder; no Google Play Services or API key). The station name is pre-filled from your nearest earlier stop within 200 m. The address can be typed instead.
+- **Maps** are OpenStreetMap tiles, drawn by the app (`ui/components/TileMap.kt`); no map SDK or API key.
+- **Analytics** (vehicle menu, **More**): MPG, spending, cost per mile and gas price over time, a year summary to save or share as an image, and the years side by side.
+- **Exports**: fill-ups or maintenance as CSV, or a PDF report, for a date range, saved to a file or shared with another app.
+- **Imports**: fuel-ups or maintenance from a Fuelly CSV, and recalculating every fill-up's metrics.
+- **Sharing**: owners add people by email, change what they may do, and remove them.
+- **Admin**, from the account screen for administrators: users and their role, maintenance types, and usage.
 - **Editing** needs a connection and sends `If-Match`: if someone else changed the record first, the app says so ("Changed somewhere else") instead of overwriting their change.
-- **Offline viewing**: the last garage, each vehicle's newest page of fill-ups and maintenance, reminders and maintenance types are kept on the device (`files/snapshots`) and shown offline, labelled "Offline · last updated …". Sign-out deletes them.
-- **Account**: from the garage. Shows who's signed in, signs out, and deletes the account (type DELETE to confirm), which also clears everything the app keeps on the device. Required by Google Play.
+- **Offline viewing**: the last garage, each opened vehicle's fill-ups and maintenance, reminders and maintenance types are kept on the device (`files/snapshots`) and shown offline, labelled "Offline · last updated …". Sign-out deletes them. Analytics, exports, imports, sharing and admin need a connection.
+- **Account**: from the garage. Shows who's signed in, sets the theme (system, light or dark), signs out, and deletes the account (type DELETE to confirm), which also clears everything the app keeps on the device. Required by Google Play.
 - **Version gate**: if `/v1/meta` says `minimumVersions.android` is above this build, the app asks for an update instead of signing in.
 
 ## Build
@@ -69,15 +78,14 @@ To sideload a local build instead, copy the APK to the phone, allow your file ma
 Play takes an Android App Bundle, signed with the upload key (`keystore.properties` above):
 
 ```bash
-./gradlew :app:bundleProductionRelease -PappVersion=v1.6.0
+./gradlew :app:bundleProductionRelease -PappVersion=vX.Y.Z
 # → app/build/outputs/bundle/productionRelease/app-production-release.aab
 ```
 
-- **`-PappVersion`** sets `versionName` and `versionCode` from a release tag (v1.6.0 → 1.6.0 and 1006000; without it, 1.0.0 and 1). Play rejects a `versionCode` it has already seen, so build each upload at the newest release.
+- **`-PappVersion`** sets `versionName` and `versionCode` from a release tag (v1.2.3 → 1.2.3 and 1002003; without it, 1.0.0 and 1). Play rejects a `versionCode` it has already seen, so build each upload at the newest release.
 - The bundle includes the R8 mapping file, so Play's crash reports are deobfuscated.
 - Play's "native code without debug symbols" warning can be ignored: the only native code is AndroidX's small `libandroidx.graphics.path.so`, none of ours. Silencing it would need the NDK on every build.
 - **Play App Signing:** with the default (Google creates the app signing key), the upload key can be reset through Play support if it's lost, but Play-installed copies are signed differently from the sideloaded APK. Anyone with the sideloaded app uninstalls it once before installing from Play.
-- New personal developer accounts need a closed test (12 testers for 14 days) before production access.
 - Store listing assets (icon, feature graphic, screenshots) are made from the staging app with sample data, never from production.
 
 ## Release builds and R8
@@ -100,11 +108,11 @@ app/src/main/kotlin/app/pawsitivemileage/
 ├── MainActivity.kt        # sign-in gate and navigation
 ├── api/                   # ApiClient, ApiException, enum query and update-body converters
 ├── auth/                  # AuthManager (AppAuth), AuthConfig from /v1/meta, SecureStore (Keystore AES-GCM)
-├── data/                  # Room queue (Queue, OpQueue), Uploader, Records, Vehicles, SnapshotCache
+├── data/                  # Room queue (Queue, OpQueue), Uploader, Records, Vehicles, SnapshotCache, Transfers (exports, imports), Settings
 ├── location/              # Locations: GPS + geocoder, nearby station names
-├── media/                 # Attachments: camera and file receipts, re-encoding
+├── media/                 # Attachments: photos and documents from the camera or files, re-encoding
 ├── sync/                  # SyncWorker (WorkManager), SyncOutcome
-└── ui/                    # Compose screens and form models (Forms.kt)
+└── ui/                    # Compose screens, form models (Forms.kt), figures (Stats.kt); components/ has the charts, map and shared parts
 ```
 
 ## Security notes
@@ -112,7 +120,3 @@ app/src/main/kotlin/app/pawsitivemileage/
 - Tokens (AppAuth's `AuthState`) are encrypted with an AES key held in the Android Keystore and excluded from backups and device transfer (`res/xml/*_rules.xml`); a restored device signs in again.
 - Sign-out revokes the refresh token at Cognito.
 - The Android client is public (no secret) and gets `openid email profile` only; PKCE protects the code exchange.
-
-## Web only
-
-Analytics, sharing management, exports, imports and admin aren't in the Android app.

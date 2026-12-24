@@ -13,7 +13,7 @@ sealed interface SaveResult {
 
 /**
  * Runs an online edit (update or delete) and maps failures for the form. Offline, edits aren't
- * queued (to avoid conflicting changes); a new receipt is queued separately by the caller.
+ * queued (to avoid conflicting changes); new files are queued separately by the caller.
  */
 suspend fun runEdit(action: suspend () -> Unit): SaveResult = try {
     action()

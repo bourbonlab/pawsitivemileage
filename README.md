@@ -46,8 +46,8 @@ Live at **[pawsitivemileage.app](https://pawsitivemileage.app)**, with an [Andro
 - Log fillups with date, amount spent, gallons, and odometer reading
 - Auto-calculated MPG, cost per mile, price per gallon, miles between fillups
 - Partial fill support (defers MPG calculation until next full fill, accumulating gallons and miles)
-- Receipt photo uploads via S3 presigned URLs
-- Optional location tagging (browser geolocation, map picker via Leaflet, or manual entry)
+- Receipts and other files on each fill-up: up to 20 photos or documents (images, PDF, Word; 10 MB each), uploaded straight to S3 through presigned URLs
+- Optional location tagging (browser geolocation or a typed address)
 - Business trip flag per fill-up
 
 **Garage / Multi-Vehicle**
@@ -57,7 +57,7 @@ Live at **[pawsitivemileage.app](https://pawsitivemileage.app)**, with an [Andro
 
 **Maintenance Tracking**
 - Admin-configurable maintenance schemas (Oil Change, Tire Rotation, etc.) with mileage and time intervals
-- Per-vehicle maintenance records with cost, odometer, and receipt photos
+- Per-vehicle maintenance records with cost, odometer, and up to 20 photos or documents each
 - Mileage-based and time-based reminders (500-mile / 30-day thresholds), shown once a maintenance type has a recorded service on the vehicle
 - Custom one-off maintenance entries not tied to a schema
 - Per-vehicle interval overrides for global schemas
@@ -67,7 +67,7 @@ Live at **[pawsitivemileage.app](https://pawsitivemileage.app)**, with an [Andro
 - Year-over-year comparisons with percentage change indicators
 - Shareable summary cards (annual vehicle stats)
 - CSV export for fillups and maintenance with date range filtering
-- Report export for a date range (fuel and maintenance totals, MPG and spending series) as a JSON file. The Export page calls it "PDF Report", but it isn't a PDF
+- PDF report for a date range: one page with fuel and maintenance totals and charts of MPG and monthly fuel spending
 
 **Data Import & Recalculation**
 - Import Fuelly CSV exports (fuelups and maintenance) via S3 presigned upload
@@ -87,7 +87,7 @@ Live at **[pawsitivemileage.app](https://pawsitivemileage.app)**, with an [Andro
 
 **Clients**
 - Responsive web app with light and dark themes
-- [Android app](#android-app): garage, fill-ups and maintenance with offline entry, receipts from the camera, GPS location, shared vehicles
+- [Android app](#android-app): everything the web app does, plus offline entry, receipts from the camera and GPS location with the street address
 - [`pm`](#pm-command-line), a command line for logging fill-ups and maintenance and exporting data
 - All three use one [API contract](docs/api-contract.md): safe retries (`Idempotency-Key`), conflict detection (`If-Match`), and pagination
 
@@ -174,7 +174,7 @@ The web app signs in through the Cognito Hosted UI with Google and sends ID toke
 | Sign-in (Hosted UI) | `auth.pawsitivemileage.app` | `auth-staging.pawsitivemileage.app` |
 | Android package | `app.pawsitivemileage` | `app.pawsitivemileage.staging` |
 
-`www.pawsitivemileage.app` and `pawsitivemileage.bourbonlab.net` redirect to https://pawsitivemileage.app. An unused copy of the app is still deployed in another AWS account; how to remove it is in [docs/legacy-account.md](docs/legacy-account.md).
+`www.pawsitivemileage.app` and `pawsitivemileage.bourbonlab.net` redirect to https://pawsitivemileage.app.
 
 ---
 
@@ -210,10 +210,11 @@ pawsitivemileage/
 │   │   │   ├── VehicleCard.tsx, FillupList.tsx, MaintenanceList.tsx, DetailPeekDialog.tsx
 │   │   │   ├── FillupFields.tsx, MaintenanceFields.tsx, RecordFields.tsx, VehicleFields.tsx  # Form fields shared by add and edit
 │   │   │   ├── SaveError.tsx       # Why a save was refused, shown in the form
-│   │   │   ├── FillupMap.tsx, LocationPicker.tsx  # Leaflet map and location picker
+│   │   │   ├── FillupMap.tsx, LocationPicker.tsx  # Fill-ups on a Leaflet map; current location or typed address
 │   │   │   ├── ReminderBanner.tsx  # Upcoming maintenance alerts
 │   │   │   ├── SummaryCard.tsx     # Shareable annual stats card
-│   │   │   ├── PhotoUpload.tsx     # S3 presigned URL photo upload
+│   │   │   ├── PhotoUpload.tsx     # Vehicle photo upload (presigned S3 URL)
+│   │   │   ├── ReceiptFiles.tsx    # A record's photos and documents: add, view, remove
 │   │   │   ├── ImportDialog.tsx    # Fuelly CSV import dialog
 │   │   │   ├── PaginationControls.tsx
 │   │   │   ├── SharedGarageSection.tsx, SharingManagementDialog.tsx
@@ -268,10 +269,8 @@ pawsitivemileage/
 │   ├── src/
 │   │   ├── contract-check.ts    # Live check: every read endpoint's response vs packages/contracts
 │   │   ├── relocate-files.ts    # Move files stored under a non-owner's ID to the vehicle owner
-│   │   ├── backfill-gsi2.ts, backfill-is-business.ts # Fill in missing fill-up attributes
-│   │   ├── migrate-account.ts, parity-check.ts # Legacy account tools, not for use (docs/legacy-account.md)
 │   │   ├── release/version.ts   # Semantic version from conventional commits (used by GitHub Actions)
-│   │   └── contract/, relocate/, migrate/ # Unit-tested helpers for the scripts above
+│   │   └── contract/, relocate/ # Unit-tested helpers for the scripts above
 │   └── tests/                   # Vitest unit tests
 │
 ├── SampleData/
@@ -285,7 +284,6 @@ pawsitivemileage/
 │   ├── ci-cd.md            # GitHub Actions pipelines, versioning, OIDC deploy roles, APK publishing
 │   ├── security.md         # Security measures, accepted risks and open items
 │   ├── cost.md             # AWS cost estimate
-│   ├── legacy-account.md   # The unused copy in the old AWS account, the migration lock, teardown
 │   └── *.png               # README screenshots
 │
 ├── .github/workflows/      # CI, PR title, Deploy (main → staging → production), Android — see docs/ci-cd.md
@@ -318,7 +316,7 @@ Exact versions are in `package-lock.json` and `android/gradle/libs.versions.toml
 | Server State | TanStack Query | 5 | 5-min stale time, single retry |
 | UI Components | shadcn/ui + Radix | — | Mobile-first |
 | Charts | Recharts | 3 | MPG, spending, cost per mile, cost per gallon |
-| Maps | Leaflet + react-leaflet | 1.9 / 5 | Fillup location picker and map view |
+| Maps | Leaflet + react-leaflet | 1.9 / 5 | Fill-up maps, on OpenStreetMap tiles |
 | Icons | Lucide React | 1 | |
 | Styling | Tailwind CSS | 4 | With tailwind-merge + clsx via `cn()` |
 | Auth (client) | AWS Amplify JS | 6 | Cognito OAuth, token management |
@@ -333,6 +331,7 @@ Exact versions are in `package-lock.json` and `android/gradle/libs.versions.toml
 | Infrastructure | AWS CDK | 2 | 5 stacks per environment (+ optional monitoring), TypeScript |
 | Language | TypeScript | 7 | Strict mode, ES2022 target |
 | Testing | Vitest | 5 | Unit + property-based (fast-check 5) |
+| PDF report | pdf-lib | 1 | Drawn in the export Lambda |
 | IDs | ULID | 3 | Sortable unique IDs for fillups, vehicles, etc. |
 | DNS | CloudFlare | — | Proxied, Full Strict SSL |
 | Android | Kotlin + Jetpack Compose | Kotlin 2.5, AGP 9.5, compiled with SDK 37.2, targets 36 (min 26) | AppAuth, Retrofit (generated), Room, WorkManager, Coil |
@@ -426,11 +425,11 @@ VITE_COGNITO_DOMAIN=auth-staging.pawsitivemileage.app
 Then run the dev server:
 
 ```bash
-cd web && npm run dev -- --port 5173
+cd web && npm run dev
 # → http://localhost:5173
 ```
 
-The port matters: Vite's default in `web/vite.config.ts` is 3000, but staging's Cognito callback URLs and CORS rules only allow `http://localhost:5173`. API calls go to the deployed staging environment.
+Keep that port (set in `web/vite.config.ts`): staging's Cognito callback URLs and CORS rules allow only `http://localhost:5173`. API calls go to the deployed staging environment.
 
 ### 6. Build and test API locally
 
@@ -739,7 +738,7 @@ The sign-out flow manually constructs the Cognito logout URL to work around an A
 - Responsive layout: from `lg` (1024px) a fixed sidebar lists your vehicles and the ones shared with you; on phones it becomes a drawer, lists turn into cards, and a vehicle page has a floating "+ Fillup" button
 - **shadcn/ui** components built on Radix primitives (alert, badge, button, card, dialog, dropdown-menu, input, label, select, separator, switch, table, tabs, textarea)
 - **Recharts 3.x** for analytics charts
-- **Leaflet + react-leaflet** for fillup location maps and location picker
+- **Leaflet + react-leaflet** for fill-up maps
 
 ### App Structure
 
@@ -824,7 +823,9 @@ Each API route group maps to a dedicated Lambda function (13 in all). All functi
 - **`dynamo.ts`** — Singleton `DynamoDBDocumentClient` (reused across warm invocations), `getTableName()` helper
 - **`auth.ts`** — `getUserId()` extracts the Cognito `sub` from the JWT authorizer event; `getIdentity()` adds email and name, from `/oauth2/userInfo` for access tokens
 - **`vehicleAccess.ts`** — `requireVehicle(userId, vehicleId, action)`: the one place that decides who may do what with a vehicle (`read`, `edit-records`, `import`, `manage`). Returns the vehicle and its owner, or fails with 404 (no access at all) or 403 (a share that doesn't allow it)
-- **`response.ts`** — `success(data, requestId)` and `error(code, message, requestId)` response builders. `success()` strips DynamoDB keys and adds absolute `photoUrl`/`receiptPhotoUrl` next to every photo key
+- **`response.ts`** — `success(data, requestId)` and `error(code, message, requestId)` response builders. `success()` strips DynamoDB keys and adds absolute `photoUrl`/`receiptPhotoUrl`/`receiptPhotoUrls` next to the photo keys
+- **`receipts.ts`** — the files on a fill-up or maintenance record: works out a record's list from a request (`receiptPhotoKeys`, `addReceiptPhotoKeys`, or `receiptPhotoKey` from clients that handle one file), checks the keys, and deletes files taken off a record
+- **`reportPdf.ts`** — `renderReport()` draws the one-page PDF report (pdf-lib)
 - **`idempotency.ts`** — `withIdempotency()`: `Idempotency-Key` handling for creates
 - **`concurrency.ts`** — `If-Match` parsing, and its check for vehicles
 - **`pagination.ts`** — `queryPage()`: `limit`/`cursor`/`order` lists with vehicle-bound cursors; `countItems()`
@@ -836,7 +837,7 @@ Each API route group maps to a dedicated Lambda function (13 in all). All functi
 - **`dates.ts`** — `daysBetween()`: calendar days between two dates
 - **`reminders.ts`** — `calculateReminder()` with 500-mile and 30-day thresholds (only for types with a recorded service)
 - **`csv-parser.ts`** — `parseFuelupsCsv()` and `parseMaintenanceCsv()` for Fuelly CSV import with field mapping, validation, and skip logic. Text fields get the contract's length limits (notes 1000, maintenance type name 255); a row over them is skipped with the reason
-- **`s3.ts`** — `getPresignedUploadUrl()`, `getPresignedDownloadUrl()`, `uploadObject()`, `buildS3Key()`, `photoKeyFieldError()`, `requireOwnReceipt()` and `isOwnCsvImportKey()` (submitted keys must sit under the vehicle owner's prefix)
+- **`s3.ts`** — `getPresignedUploadUrl()`, `getPresignedDownloadUrl()`, `uploadObject()`, `buildS3Key()`, `photoKeyFieldError()` and `isOwnCsvImportKey()` (submitted keys must sit under the vehicle owner's prefix)
 
 ---
 
@@ -889,11 +890,13 @@ All resources are tagged with:
 `android/` is the native Android app (Kotlin, Jetpack Compose), on the same `/v1` API as the web app:
 
 - Sign-in with Google (PKCE through the Hosted UI, settings from `GET /v1/meta`)
-- The garage, including vehicles shared with you; add, edit and archive vehicles, with a photo
-- Fill-ups and maintenance with reminders: add, edit (with `If-Match` conflict detection), delete
-- Receipts from the camera or files, and GPS location with the street address
-- Offline: new records and receipts queue on the device (Room) and are sent with idempotency keys; the last-loaded garage and records stay viewable
-- Account screen with sign-out and account deletion
+- The garage, including vehicles shared with you, with odometer, average MPG and the most urgent service; add, edit and archive vehicles, with a photo
+- A dash for each vehicle: odometer, gauges, fuel economy trend, service due and recent fill-ups
+- Fill-ups and maintenance with reminders: add, view, sort, edit (with `If-Match` conflict detection) and delete, and fill-ups on a map
+- Up to 20 photos and documents per record, from the camera or files, and GPS location with the street address
+- Analytics, a shareable year summary, CSV and PDF exports, Fuelly import, metric recalculation, sharing management, and the admin pages for administrators
+- Offline: new records and their files queue on the device (Room) and are sent with idempotency keys; the last-loaded garage and records stay viewable
+- Account screen with theme, sign-out and account deletion
 
 Its Retrofit client is generated from `packages/contracts/openapi.json` at build time, so contract changes reach it with the next build. `staging` and `production` flavors install side by side.
 
@@ -902,8 +905,8 @@ cd android && ./gradlew :app:assembleStagingDebug :app:testStagingDebugUnitTest
 ```
 
 - **CI:** the **Android** workflow builds, lints and tests it on every PR and push that touches `android/` (other than Markdown) or `openapi.json`.
-- **Distribution:** until the app is on Google Play, every production deploy builds the production APK, signs it with the upload key (production environment secrets), and publishes it at `https://pawsitivemileage.app/downloads/`, linked by the phone icon next to the version in the site footer. Android changes therefore go through the normal deploy ([docs/ci-cd.md](docs/ci-cd.md)).
-- **Google Play:** the app isn't on Google Play yet; signed bundles (`.aab`) for it are built locally ([android/README.md](android/README.md#google-play)).
+- **Distribution:** the app is on Google Play. Every production deploy also builds the production APK, signs it with the upload key (production environment secrets), and publishes it at `https://pawsitivemileage.app/downloads/`, linked by the phone icon next to the version in the site footer. Android changes therefore go through the normal deploy ([docs/ci-cd.md](docs/ci-cd.md)).
+- **Google Play:** releases are signed bundles (`.aab`), built locally and uploaded by hand ([android/README.md](android/README.md#google-play)).
 - **Testing:** use the `staging` flavor. Never write test data to production.
 
 Details: [android/README.md](android/README.md).
@@ -938,14 +941,11 @@ pm logout
 
 | Script | Purpose | Docs |
 |--------|---------|------|
-| `cli/src/contract-check.ts` | Read-only live check: calls every read endpoint as each user and validates the response against the contract. `npx tsx src/contract-check.ts --env staging\|production` from `cli/` | [docs/api-contract.md](docs/api-contract.md#checks) |
+| `cli/src/contract-check.ts` | Read-only live check: calls every read endpoint as each user in `~/.pawsitivemileage-migration/<env>-user-map.json` (or `--mapping`) and validates the response against the contract. `npx tsx src/contract-check.ts --env staging\|production` from `cli/` | [docs/api-contract.md](docs/api-contract.md#checks) |
 | `cli/src/release/version.ts` | Next semantic version from conventional commits (used by GitHub Actions) | [docs/ci-cd.md#versioning](docs/ci-cd.md#versioning) |
-| `cli/src/relocate-files.ts` | Finds photo-bucket files stored under someone other than the vehicle owner; `--fix` moves each under the owner and repoints its record. Safe to re-run. `--env staging\|production`, `--fix --yes` for production | — |
-| `cli/src/backfill-gsi2.ts` | Adds missing `GSI2PK`/`GSI2SK` to fill-ups, which admin stats query. `FILLUPS_TABLE=… [DRY_RUN=true]`. No fill-up is missing them | — |
-| `cli/src/backfill-is-business.ts` | Sets `isBusiness=false` on fill-ups without the field. `FILLUPS_TABLE=… [DRY_RUN=true]`. No fill-up is missing it | — |
-| `cli/src/migrate-account.ts`, `cli/src/parity-check.ts` | Copied the app from the legacy AWS account. **Don't run `migrate`:** it replaces the target's data | [docs/legacy-account.md](docs/legacy-account.md) |
+| `cli/src/relocate-files.ts` | Finds photo-bucket files stored under someone other than the vehicle owner; `--fix` moves each under the owner and repoints its record, and refuses if a record with a list of files (`receiptPhotoKeys`) is affected. Safe to re-run. `--env staging\|production`, `--fix --yes` for production | — |
 
-Set `AWS_PROFILE=pawsitivemileage` for the two backfill scripts; the others use that profile by default.
+`contract-check` and `relocate-files` use the `pawsitivemileage` AWS profile unless given `--profile`.
 
 ---
 
@@ -978,7 +978,7 @@ cd android && ./gradlew :app:testStagingDebugUnitTest :app:lintStagingDebug
 - **fast-check** for property-based testing (API metrics, reminders)
 - **@testing-library/react** + **jsdom** for frontend component tests
 - **v8** coverage provider
-- **JUnit** for the Android app's JVM tests (API client and converters, sign-in config, forms, the offline queue, snapshots, shared-vehicle permissions, error messages)
+- **JUnit** for the Android app's JVM tests (API client and converters, sign-in config, forms, the offline queue and its database migrations, snapshots, dash figures and metrics preview, exports and imports, shared-vehicle permissions, error messages)
 
 ### Test Files
 
@@ -988,7 +988,7 @@ cd android && ./gradlew :app:testStagingDebugUnitTest :app:lintStagingDebug
 | `packages/sdk/tests/` | The SDK against a mocked `fetch`: paths, envelopes, errors, idempotency keys, pagination |
 | `api/tests/unit/` | Metrics, reminders, validation against the contract, idempotency, concurrency, pagination, response shaping, S3 keys, period totals, every vehicle route against every share permission (`vehicleAccess.test.ts`), account deletion, `/v1/meta`. `records.test.ts` and `serve.test.ts` run the handlers on an in-memory DynamoDB (`api/tests/helpers/fake-dynamo.ts`) |
 | `web/tests/unit/`, `web/tests/components/` | API client, admin API paths, the fill-up metrics preview, refreshing after a change, vehicle dashboard stats, photo URLs, sharing permissions; adding and editing records down to the request sent (`RecordForms.test.tsx`), record details, AppVersion, PaginationControls, ReminderBanner, account deletion |
-| `cli/tests/` | Contract-check helpers, file relocation planning, release versions, legacy migration remapping |
+| `cli/tests/` | Contract-check helpers, file relocation planning, release versions |
 | `pm/tests/` | PKCE sign-in, sessions, commands |
 | `infra/test/` | Stack synthesis, Lambda table permissions, Cognito auth config, GitHub OIDC deploy roles |
 | `android/app/src/test/` | Android JVM unit tests |

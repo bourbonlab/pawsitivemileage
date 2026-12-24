@@ -62,7 +62,7 @@ export default function AddMaintenancePage() {
   const canSubmit =
     !!selectedSchemaId &&
     (!isCustom || !!customTypeName.trim()) &&
-    form.complete &&
+    form.ready &&
     !createMaintenance.isPending;
 
   if (!canEditRecords(sharedEntry?.permission)) {

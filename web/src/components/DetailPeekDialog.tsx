@@ -1,11 +1,12 @@
 import { MapContainer, TileLayer, Marker } from 'react-leaflet';
 import { icon } from 'leaflet';
-import { MapPin, Pencil, Receipt } from 'lucide-react';
+import { FileText, MapPin, Paperclip, Pencil } from 'lucide-react';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { isImageKey, photoKeyFilename, photoUrl } from '@/lib/photos';
 
 import 'leaflet/dist/leaflet.css';
 import markerIconUrl from 'leaflet/dist/images/marker-icon.png';
@@ -26,7 +27,8 @@ export interface DetailPeekData {
   title: string;
   /** Headline figures shown as tiles (odometer, cost, MPG…) */
   stats?: { label: string; value: string }[];
-  receiptPhotoKey?: string | null;
+  /** Photo-bucket keys of the receipts, photos and documents */
+  files?: string[] | null;
   notes?: string | null;
   stationName?: string | null;
   address?: string | null;
@@ -46,11 +48,12 @@ interface DetailPeekDialogProps {
   onEdit?: () => void;
 }
 
-/** Read-only view of a fillup or maintenance record: figures, notes, location, map and receipt */
+/** Read-only view of a fillup or maintenance record: figures, notes, location, map and files */
 export function DetailPeekDialog({ data, open, onOpenChange, onEdit }: DetailPeekDialogProps) {
   if (!data) return null;
 
   const hasLocation = data.locationLat != null && data.locationLng != null;
+  const files = data.files ?? [];
   const hasNotes = !!data.notes;
   const hasStation = !!(data.stationName || data.address);
 
@@ -136,25 +139,39 @@ export function DetailPeekDialog({ data, open, onOpenChange, onEdit }: DetailPee
             </div>
           )}
 
-          {/* Receipt */}
-          {data.receiptPhotoKey && (
+          {/* Files */}
+          {files.length > 0 && (
             <div className="grid gap-1">
               <p className="text-muted-foreground text-xs font-medium uppercase tracking-wide flex items-center gap-1">
-                <Receipt className="size-3" aria-hidden="true" />
-                Receipt
+                <Paperclip className="size-3" aria-hidden="true" />
+                {files.length === 1 ? 'File' : `${files.length} files`}
               </p>
-              <a href={`/photos/${data.receiptPhotoKey}`} target="_blank" rel="noopener noreferrer" className="block">
-                <img
-                  src={`/photos/${data.receiptPhotoKey}`}
-                  alt="Receipt photo (opens full size)"
-                  className="max-h-64 w-full rounded-xl border bg-muted object-contain"
-                />
-              </a>
+              <ul className="grid gap-2">
+                {files.map((key) => (
+                  <li key={key}>
+                    <a href={photoUrl(key)} target="_blank" rel="noopener noreferrer" className="block">
+                      {isImageKey(key) ? (
+                        <img
+                          src={photoUrl(key)}
+                          alt={`${photoKeyFilename(key)} (opens full size)`}
+                          loading="lazy"
+                          className="max-h-64 w-full rounded-xl border bg-muted object-contain"
+                        />
+                      ) : (
+                        <span className="flex items-center gap-2 rounded-xl border px-3 py-2.5 hover:underline">
+                          <FileText className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                          <span className="truncate">{photoKeyFilename(key)}</span>
+                        </span>
+                      )}
+                    </a>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 
-          {!hasNotes && !hasStation && !hasLocation && !data.receiptPhotoKey && (
-            <p className="text-muted-foreground">No notes, location or receipt on this record.</p>
+          {!hasNotes && !hasStation && !hasLocation && files.length === 0 && (
+            <p className="text-muted-foreground">No notes, location or files on this record.</p>
           )}
         </div>
 

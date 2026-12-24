@@ -30,7 +30,7 @@ const APK_URL = /^\/downloads\/[\w.-]+\.apk$/;
 let androidRequest: Promise<AndroidRelease | null> | undefined;
 
 /**
- * The Android APK offered for download until the app is on Google Play: /downloads/android.json,
+ * The Android APK offered for download: /downloads/android.json,
  * published by production deploys. Null when there is none (staging and local dev serve the
  * site's HTML there, which isn't JSON).
  */

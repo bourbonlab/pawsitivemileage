@@ -34,7 +34,8 @@ export function formatIssue(issue: Issue, input: unknown): string {
       if (issue.minimum === 0 && !issue.inclusive) return `${field} must be a positive number`;
       return `${field} must be at least ${issue.minimum}`;
     case 'too_big':
-      return issue.origin === 'string' ? `${field} must be at most ${issue.maximum} characters` : `${field} must be at most ${issue.maximum}`;
+      if (issue.origin === 'string') return `${field} must be at most ${issue.maximum} characters`;
+      return `${field} must ${issue.origin === 'array' ? 'have' : 'be'} at most ${issue.maximum}${issue.origin === 'array' ? ' items' : ''}`;
     case 'invalid_value':
       return `${field} must be one of: ${issue.values.map(String).join(', ')}`;
     case 'custom':

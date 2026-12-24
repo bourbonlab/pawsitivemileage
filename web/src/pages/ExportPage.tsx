@@ -75,7 +75,7 @@ export default function ExportPage() {
   const exportPdf = useMutation({
     mutationFn: () => api.exportReport({ params: { vehicleId: vehicleId! }, body: dateRange() }),
     onSuccess: (data) => {
-      triggerDownload(data.downloadUrl, `report-${vehicleId}.json`);
+      triggerDownload(data.downloadUrl, `report-${vehicleId}.pdf`);
     },
   });
 

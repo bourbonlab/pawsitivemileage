@@ -1,6 +1,10 @@
 package app.pawsitivemileage.api
 
+import app.pawsitivemileage.api.generated.apis.AdminApi
+import app.pawsitivemileage.api.generated.apis.AnalyticsApi
+import app.pawsitivemileage.api.generated.apis.ExportsApi
 import app.pawsitivemileage.api.generated.apis.FillUpsApi
+import app.pawsitivemileage.api.generated.apis.ImportsApi
 import app.pawsitivemileage.api.generated.apis.MaintenanceApi
 import app.pawsitivemileage.api.generated.apis.MetaApi
 import app.pawsitivemileage.api.generated.apis.ProfileApi
@@ -59,6 +63,10 @@ class ApiClient(
     val fillups: FillUpsApi = retrofit.create(FillUpsApi::class.java)
     val maintenance: MaintenanceApi = retrofit.create(MaintenanceApi::class.java)
     val uploads: UploadsApi = retrofit.create(UploadsApi::class.java)
+    val analytics: AnalyticsApi = retrofit.create(AnalyticsApi::class.java)
+    val exports: ExportsApi = retrofit.create(ExportsApi::class.java)
+    val imports: ImportsApi = retrofit.create(ImportsApi::class.java)
+    val admin: AdminApi = retrofit.create(AdminApi::class.java)
 
     companion object {
         val json = Json {

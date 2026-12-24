@@ -1,8 +1,10 @@
 package app.pawsitivemileage
 
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,13 +24,23 @@ import app.pawsitivemileage.api.ApiClient
 import app.pawsitivemileage.auth.SessionState
 import app.pawsitivemileage.data.GarageVehicle
 import app.pawsitivemileage.ui.AccountScreen
+import app.pawsitivemileage.ui.AdminScreen
+import app.pawsitivemileage.ui.AnalyticsScreen
+import app.pawsitivemileage.ui.ExportScreen
+import app.pawsitivemileage.ui.FillupDetailScreen
 import app.pawsitivemileage.ui.FillupFormScreen
 import app.pawsitivemileage.ui.GarageScreen
+import app.pawsitivemileage.ui.ImportScreen
+import app.pawsitivemileage.ui.LaunchedEffectOnce
+import app.pawsitivemileage.ui.MaintenanceDetailScreen
 import app.pawsitivemileage.ui.MaintenanceFormScreen
+import app.pawsitivemileage.ui.SharingScreen
 import app.pawsitivemileage.ui.SignInScreen
+import app.pawsitivemileage.ui.VehicleActions
 import app.pawsitivemileage.ui.VehicleFormScreen
 import app.pawsitivemileage.ui.VehicleScreen
 import app.pawsitivemileage.ui.theme.PawsitiveTheme
+import app.pawsitivemileage.ui.theme.isDark
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -48,7 +60,14 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { container.auth.start() }
 
         setContent {
-            PawsitiveTheme {
+            val theme by container.settings.theme.collectAsState()
+            val dark = theme.isDark()
+            // The system bars' icons follow the app's theme, not only the phone's
+            LaunchedEffect(dark) {
+                val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(bars, bars)
+            }
+            PawsitiveTheme(dark) {
                 val session by container.auth.state.collectAsState()
                 val error by signInError
                 val scope = rememberCoroutineScope()
@@ -75,6 +94,7 @@ class MainActivity : ComponentActivity() {
                     composable("garage") {
                         GarageScreen(
                             vehicles = container.vehicles,
+                            records = container.records,
                             onOpen = { nav.navigate(vehicleRoute(it)) },
                             onAddVehicle = { nav.navigate("vehicle-form") },
                             onAccount = { nav.navigate("account") },
@@ -83,7 +103,9 @@ class MainActivity : ComponentActivity() {
                     composable("account") {
                         AccountScreen(
                             api = container.api,
+                            settings = container.settings,
                             siteUrl = BuildConfig.SITE_URL,
+                            onAdmin = { nav.navigate("admin") },
                             onSignOut = { scope.launch { container.signOut() } },
                             onDeleteAccount = { container.deleteAccount(); signInError.value = "Your account was deleted." },
                             onBack = back,
@@ -91,17 +113,42 @@ class MainActivity : ComponentActivity() {
                     }
                     composable("vehicle?v={v}", arguments = vArg) { entry ->
                         val v = entry.vehicle()
+                        val route = vehicleRoute(v).substringAfter('?')
                         VehicleScreen(
-                            vehicle = v,
-                            records = container.records,
-                            queue = container.queue,
-                            onAddFillup = { nav.navigate("fillup?vehicleId=${v.vehicleId}") },
-                            onEditFillup = { nav.navigate("fillup?vehicleId=${v.vehicleId}&id=${it.fillupId}") },
-                            onAddMaintenance = { nav.navigate("maintenance?vehicleId=${v.vehicleId}") },
-                            onEditMaintenance = { nav.navigate("maintenance?vehicleId=${v.vehicleId}&id=${it.recordId}") },
-                            onEditVehicle = { nav.navigate("vehicle-form?id=${v.vehicleId}") },
-                            onBack = back,
+                            v, container.records, container.queue,
+                            VehicleActions(
+                                onAddFillup = { nav.navigate("fillup?vehicleId=${v.vehicleId}") },
+                                onOpenFillup = { nav.navigate("fillup-detail?$route&id=${it.fillupId}") },
+                                onAddMaintenance = { nav.navigate("maintenance?vehicleId=${v.vehicleId}") },
+                                onOpenMaintenance = { nav.navigate("maintenance-detail?$route&id=${it.recordId}") },
+                                onAnalytics = { nav.navigate("analytics?$route") },
+                                onExport = { nav.navigate("export?$route") },
+                                onImport = { nav.navigate("import?$route") },
+                                onSharing = { nav.navigate("sharing?$route") },
+                                onEditVehicle = { nav.navigate("vehicle-form?id=${v.vehicleId}") },
+                                onBack = back,
+                            ),
                         )
+                    }
+                    composable("analytics?v={v}", arguments = vArg) { AnalyticsScreen(it.vehicle(), container.api, container.outbox, back) }
+                    composable("export?v={v}", arguments = vArg) { ExportScreen(it.vehicle(), container.transfers, back) }
+                    composable("import?v={v}", arguments = vArg) { ImportScreen(it.vehicle(), container.transfers, container.attachments, back) }
+                    composable("sharing?v={v}", arguments = vArg) { SharingScreen(it.vehicle(), container.api, back) }
+                    composable("admin") { AdminScreen(container.api, back) }
+
+                    val detailArgs = vArg + navArgument("id") { type = NavType.StringType }
+                    composable("fillup-detail?v={v}&id={id}", arguments = detailArgs) { entry ->
+                        val v = entry.vehicle()
+                        val fillup = container.records.fillup(entry.arguments?.getString("id").orEmpty())
+                        val edit = { nav.navigate("fillup?vehicleId=${v.vehicleId}&id=${fillup?.fillupId}") }
+                        // Missing after it's deleted, or when the app was restarted: the vehicle's list has the rest
+                        if (fillup == null) LaunchedEffectOnce(back) else FillupDetailScreen(fillup, edit.takeIf { v.canEditFuel }, back)
+                    }
+                    composable("maintenance-detail?v={v}&id={id}", arguments = detailArgs) { entry ->
+                        val v = entry.vehicle()
+                        val record = container.records.maintenanceRecord(entry.arguments?.getString("id").orEmpty())
+                        val edit = { nav.navigate("maintenance?vehicleId=${v.vehicleId}&id=${record?.recordId}") }
+                        if (record == null) LaunchedEffectOnce(back) else MaintenanceDetailScreen(record, edit.takeIf { v.canEditMaintenance }, back)
                     }
                     val recordArgs = listOf(
                         navArgument("vehicleId") { type = NavType.StringType },

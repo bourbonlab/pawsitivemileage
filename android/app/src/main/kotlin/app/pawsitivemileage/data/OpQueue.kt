@@ -15,7 +15,7 @@ import java.util.UUID
 
 /**
  * Everything created on the device goes through here, so entering a fill-up, a maintenance
- * record or a receipt never needs a connection (#24, #38). [sync] sends the queue in order.
+ * record or a photo never needs a connection (#24, #38). [sync] sends the queue in order.
  */
 class OpQueue(
     private val api: () -> ApiClient,
@@ -26,37 +26,35 @@ class OpQueue(
 ) {
     fun pending(vehicleId: String): Flow<List<PendingOp>> = dao.observe(vehicleId)
 
-    suspend fun addFillup(vehicleId: String, body: FillupCreate, receipt: Attachment? = null): String =
-        enqueue(OpKind.FILLUP_CREATE, vehicleId, ApiClient.json.encodeToString(FillupCreate.serializer(), body), null, receipt)
+    suspend fun addFillup(vehicleId: String, body: FillupCreate, files: List<Attachment> = emptyList()): String =
+        enqueue(OpKind.FILLUP_CREATE, vehicleId, ApiClient.json.encodeToString(FillupCreate.serializer(), body), null, files)
 
-    suspend fun addMaintenance(vehicleId: String, body: MaintenanceCreate, receipt: Attachment? = null): String =
-        enqueue(OpKind.MAINTENANCE_CREATE, vehicleId, ApiClient.json.encodeToString(MaintenanceCreate.serializer(), body), null, receipt)
+    suspend fun addMaintenance(vehicleId: String, body: MaintenanceCreate, files: List<Attachment> = emptyList()): String =
+        enqueue(OpKind.MAINTENANCE_CREATE, vehicleId, ApiClient.json.encodeToString(MaintenanceCreate.serializer(), body), null, files)
 
-    /** Attach a receipt to a fill-up or maintenance record that already exists */
-    suspend fun attachReceipt(kind: OpKind, vehicleId: String, recordId: String, receipt: Attachment): String {
+    /** Add files to a fill-up or maintenance record that already exists */
+    suspend fun attachFiles(kind: OpKind, vehicleId: String, recordId: String, files: List<Attachment>): String {
         require(kind == OpKind.FILLUP_RECEIPT || kind == OpKind.MAINTENANCE_RECEIPT)
-        return enqueue(kind, vehicleId, "", recordId, receipt)
+        return enqueue(kind, vehicleId, "", recordId, files)
     }
 
     /** Drop everything queued, with its files (account deletion) */
     suspend fun clear() {
-        dao.all().forEach { op -> op.attachmentPath?.let { File(it).delete() } }
+        dao.all().forEach(::deleteFiles)
         dao.deleteAll()
     }
 
     suspend fun discard(id: String) {
-        dao.get(id)?.attachmentPath?.let { File(it).delete() }
+        dao.get(id)?.let(::deleteFiles)
         dao.delete(id)
     }
 
-    private suspend fun enqueue(kind: OpKind, vehicleId: String, body: String, targetId: String?, receipt: Attachment?): String {
+    private fun deleteFiles(op: PendingOp) = op.files.forEach { File(it.path).delete() }
+
+    private suspend fun enqueue(kind: OpKind, vehicleId: String, body: String, targetId: String?, files: List<Attachment>): String {
         val id = UUID.randomUUID().toString()
-        dao.insert(
-            PendingOp(
-                id = id, kind = kind, vehicleId = vehicleId, body = body, createdAt = now(), targetId = targetId,
-                attachmentPath = receipt?.path, attachmentType = receipt?.contentType, attachmentName = receipt?.name,
-            ),
-        )
+        val queued = files.map { QueuedFile(it.path, it.contentType, it.name) }
+        dao.insert(PendingOp(id = id, kind = kind, vehicleId = vehicleId, body = body, createdAt = now(), targetId = targetId, files = queued))
         scheduleSync()
         return id
     }
@@ -71,7 +69,7 @@ class OpQueue(
             val error = runCatching { send(op) }.exceptionOrNull()
             when (SyncOutcome.of(error)) {
                 SyncOutcome.DONE -> {
-                    op.attachmentPath?.let { File(it).delete() }
+                    deleteFiles(op)
                     dao.delete(op.id)
                 }
                 SyncOutcome.FAILED -> dao.markFailed(op.id, error?.message ?: "Rejected by the server")
@@ -86,29 +84,36 @@ class OpQueue(
     }
 
     private suspend fun send(op: PendingOp) {
-        // Upload first; the key is saved so a retry after a failed create doesn't upload again
-        val receiptKey = op.uploadedKey ?: op.attachmentPath?.let { path ->
-            uploader.upload(op.vehicleId, UploadType.RECEIPT_PHOTO, Attachment(path, op.attachmentType!!, op.attachmentName!!))
-                .also { dao.setUploadedKey(op.id, it) }
-        }
+        val keys = upload(op).ifEmpty { null }
         val client = api()
         when (op.kind) {
             OpKind.FILLUP_CREATE -> {
                 val body = ApiClient.json.decodeFromString(FillupCreate.serializer(), op.body)
-                call { client.fillups.createFillup(op.vehicleId, body.copy(receiptPhotoKey = receiptKey ?: body.receiptPhotoKey), idempotencyKey = op.id) }
+                call { client.fillups.createFillup(op.vehicleId, body.copy(receiptPhotoKeys = keys), idempotencyKey = op.id) }
             }
             OpKind.MAINTENANCE_CREATE -> {
                 val body = ApiClient.json.decodeFromString(MaintenanceCreate.serializer(), op.body)
-                call { client.maintenance.createMaintenance(op.vehicleId, body.copy(receiptPhotoKey = receiptKey ?: body.receiptPhotoKey), idempotencyKey = op.id) }
+                call { client.maintenance.createMaintenance(op.vehicleId, body.copy(receiptPhotoKeys = keys), idempotencyKey = op.id) }
             }
-            // Only the receipt changes; the other fields are left as they are on the server
+            // Only adds the files; everything else on the record stays as it is on the server
             OpKind.FILLUP_RECEIPT -> call {
-                client.fillups.updateFillup(op.vehicleId, op.targetId!!, UpdateBodyConverterFactory.partial(FillupUpdate(receiptPhotoKey = receiptKey)))
+                client.fillups.updateFillup(op.vehicleId, op.targetId!!, UpdateBodyConverterFactory.partial(FillupUpdate(addReceiptPhotoKeys = keys)))
             }
             OpKind.MAINTENANCE_RECEIPT -> call {
-                client.maintenance.updateMaintenance(op.vehicleId, op.targetId!!, UpdateBodyConverterFactory.partial(MaintenanceUpdate(receiptPhotoKey = receiptKey)))
+                client.maintenance.updateMaintenance(op.vehicleId, op.targetId!!, UpdateBodyConverterFactory.partial(MaintenanceUpdate(addReceiptPhotoKeys = keys)))
             }
         }
+    }
+
+    /** Upload the files that aren't yet, saving each key so that a retry continues from there */
+    private suspend fun upload(op: PendingOp): List<String> {
+        val files = op.files.toMutableList()
+        for ((i, file) in op.files.withIndex()) {
+            if (file.uploadedKey != null) continue
+            files[i] = file.copy(uploadedKey = uploader.upload(op.vehicleId, UploadType.RECEIPT_PHOTO, Attachment(file.path, file.contentType, file.name)))
+            dao.setFiles(op.id, files.toList())
+        }
+        return files.mapNotNull { it.uploadedKey }
     }
 
     companion object {

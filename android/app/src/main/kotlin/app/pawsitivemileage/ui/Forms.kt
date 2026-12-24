@@ -54,14 +54,23 @@ data class FillupForm(
         )
     }
 
-    /** `receiptKey`: the receipt to keep (null removes it) */
-    fun toUpdate(receiptKey: String?): Result<FillupUpdate> = validate().map { v ->
+    /** `keepFiles`: the files that stay on the record; the others are deleted */
+    fun toUpdate(keepFiles: List<String>): Result<FillupUpdate> = validate().map { v ->
         FillupUpdate(
             date = v.date, currencySpent = v.cost, gallonsAdded = v.gallons, odometerReading = v.odometer,
             isPartialFill = partial, isBusiness = business, notes = text(notes),
             locationLat = place.lat, locationLng = place.lng, address = text(place.address), stationName = text(place.station),
-            receiptPhotoKey = receiptKey,
+            receiptPhotoKeys = keepFiles,
         )
+    }
+
+    /** "$3.323/gal · 310 mi · 25.0 mpg · $0.13/mi" as far as the fields allow, counted from `history`; null until there's enough */
+    fun preview(history: List<Fillup>): String? {
+        val v = validate().getOrNull() ?: return null
+        val m = previewMetrics(v.date, v.cost, v.gallons, v.odometer, partial, history) ?: return null
+        return listOfNotNull(
+            Format.price(m.pricePerGallon), m.miles?.let(Format::miles), m.mpg?.let(Format::mpg), m.costPerMile?.let { "${Format.money(it)}/mi" },
+        ).joinToString(" · ")
     }
 
     companion object {
@@ -108,11 +117,12 @@ data class MaintenanceForm(
         )
     }
 
-    fun toUpdate(receiptKey: String?): Result<MaintenanceUpdate> = validate().map { v ->
+    /** `keepFiles`: the files that stay on the record; the others are deleted */
+    fun toUpdate(keepFiles: List<String>): Result<MaintenanceUpdate> = validate().map { v ->
         MaintenanceUpdate(
             schemaId = v.schemaId, customTypeName = v.customName, datePerformed = v.date, odometerAtService = v.odometer, cost = v.cost,
             notes = text(notes), locationLat = place.lat, locationLng = place.lng, address = text(place.address), stationName = text(place.station),
-            receiptPhotoKey = receiptKey,
+            receiptPhotoKeys = keepFiles,
         )
     }
 
@@ -120,7 +130,8 @@ data class MaintenanceForm(
         fun of(r: MaintenanceRecord) = MaintenanceForm(
             type = r.schemaId?.let { MaintenanceType.Schedule(it, r.schemaName ?: "Maintenance") } ?: MaintenanceType.Custom(r.customTypeName.orEmpty()),
             date = r.datePerformed, odometer = shown(r.odometerAtService), cost = "%.2f".format(Locale.US, r.cost), notes = r.notes.orEmpty(),
-            place = PlaceFields(r.locationLat, r.locationLng, r.address.orEmpty(), r.stationName.orEmpty()),
+            // Older records have the place as free text in `location`; saving moves it to the address
+            place = PlaceFields(r.locationLat, r.locationLng, (r.address ?: r.location).orEmpty(), r.stationName.orEmpty()),
         )
     }
 }

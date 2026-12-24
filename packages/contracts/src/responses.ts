@@ -54,7 +54,7 @@ export const CsvExport = responseObject({
 });
 export type CsvExport = z.infer<typeof CsvExport>;
 
-/** Structured report data; the PDF is rendered client-side. Also stored as JSON at `downloadUrl`. */
+/** The PDF report at `downloadUrl` (expires after 1 hour), and the figures in it */
 export const Report = responseObject({
   vehicle: z.object({ nickname: z.string(), make: z.string(), model: z.string(), year: z.number() }),
   dateRange: z.object({ startDate: z.string().nullable(), endDate: z.string().nullable() }),
@@ -70,14 +70,14 @@ export const Report = responseObject({
     mpgOverTime: z.array(z.object({ date: z.string(), mpg: z.number() })),
     monthlySpending: z.array(z.object({ month: YearMonth, totalSpent: z.number() })),
   }),
-  note: z.string(),
-  downloadUrl: z.url(),
+  note: z.string().describe('Informational text'),
+  downloadUrl: z.url().describe('The PDF'),
 });
 export type Report = z.infer<typeof Report>;
 
 export const PresignResult = responseObject({
   url: z.url().describe('PUT the file here with exactly the requested Content-Type and fileSize; S3 rejects anything else (403)'),
-  key: z.string().describe('Store this on the record (photoKey / receiptPhotoKey) or pass it to import'),
+  key: z.string().describe('Store this on the record (photoKey / receiptPhotoKeys) or pass it to import'),
   expiresIn: z.number().int().describe('Seconds'),
 });
 export type PresignResult = z.infer<typeof PresignResult>;

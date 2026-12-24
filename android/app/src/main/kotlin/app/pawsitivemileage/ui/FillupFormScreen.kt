@@ -35,9 +35,8 @@ import app.pawsitivemileage.ui.components.ConfirmDialog
 import app.pawsitivemileage.ui.components.ConflictDialog
 import app.pawsitivemileage.ui.components.DecimalKeyboard
 import app.pawsitivemileage.ui.components.Field
+import app.pawsitivemileage.ui.components.FilesSection
 import app.pawsitivemileage.ui.components.LocationSection
-import app.pawsitivemileage.ui.components.ReceiptSection
-import app.pawsitivemileage.ui.components.ReceiptState
 import kotlinx.coroutines.launch
 
 /** Add a fill-up (queued, works offline) or edit one (`fillupId`; needs a connection) */
@@ -54,7 +53,7 @@ fun FillupFormScreen(
 ) {
     val current = remember(fillupId) { fillupId?.let(records::fillup) }
     var form by remember { mutableStateOf(current?.let(FillupForm::of) ?: FillupForm()) }
-    var receipt by remember { mutableStateOf(ReceiptState(existingUrl = current?.receiptPhotoUrl)) }
+    var files by remember { mutableStateOf(FilesState(current?.files().orEmpty())) }
     var problem by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     var conflict by remember { mutableStateOf(false) }
@@ -72,19 +71,22 @@ fun FillupFormScreen(
         saving = true
         if (current == null) {
             form.toCreate()
-                .onSuccess { queue.addFillup(vehicleId, it, receipt.added); onDone() }
+                .onSuccess { queue.addFillup(vehicleId, it, files.added); onDone() }
                 .onFailure { problem = it.message }
         } else {
-            val keep = if (receipt.removeExisting) null else current.receiptPhotoKey
-            val update = form.toUpdate(keep).getOrElse { problem = it.message; saving = false; return@launch }
-            val unchanged = FillupForm.of(current).toUpdate(current.receiptPhotoKey).getOrNull()
+            val update = form.toUpdate(files.keptKeys).getOrElse { problem = it.message; saving = false; return@launch }
+            val unchanged = FillupForm.of(current).toUpdate(current.files().map { it.key }).getOrNull()
             val result = if (update == unchanged) SaveResult.Saved else runEdit { records.updateFillup(current, update) }
-            // A new receipt is queued either way: it's attached when there's a connection
-            receipt.added?.let { queue.attachReceipt(OpKind.FILLUP_RECEIPT, vehicleId, current.fillupId, it) }
+            // New files are queued unless the save was refused as a conflict: they're added when there's a connection
+            val adding = files.added.isNotEmpty() && result != SaveResult.Conflict
+            if (adding) {
+                queue.attachFiles(OpKind.FILLUP_RECEIPT, vehicleId, current.fillupId, files.added)
+                files = files.copy(added = emptyList()) // saving again must not add them twice
+            }
             when (result) {
                 SaveResult.Saved -> onDone()
                 SaveResult.Conflict -> conflict = true
-                is SaveResult.Problem -> problem = result.message + if (receipt.added != null) " The new receipt will be attached when you're online." else ""
+                is SaveResult.Problem -> problem = result.message + if (adding) " The new files will be added when you're online." else ""
             }
         }
         saving = false
@@ -105,6 +107,9 @@ fun FillupFormScreen(
             Field(form.gallons, { form = form.copy(gallons = it) }, "Gallons", DecimalKeyboard)
             Field(form.cost, { form = form.copy(cost = it) }, "Total cost", DecimalKeyboard)
             Field(form.odometer, { form = form.copy(odometer = it) }, "Odometer", DecimalKeyboard)
+            form.preview(records.loadedFillups(vehicleId).orEmpty().filter { it.fillupId != fillupId })?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(form.partial, { form = form.copy(partial = it) })
                 Text("Partial fill (tank not full)")
@@ -119,7 +124,7 @@ fun FillupFormScreen(
                 nearbyStationName(here.lat, here.lng, records.stations(vehicleId))
             }
             HorizontalDivider()
-            ReceiptSection(receipt, { receipt = it }, attachments)
+            FilesSection(files, { files = it }, attachments)
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (current == null) Text("Saved on this device first, then sent when you're online.", style = MaterialTheme.typography.bodySmall)
             Button(onClick = { save() }, enabled = !saving, modifier = Modifier.fillMaxWidth()) { Text(if (saving) "Saving…" else "Save") }
@@ -130,7 +135,7 @@ fun FillupFormScreen(
     if (confirmDelete && current != null) {
         ConfirmDialog(
             title = "Delete this fill-up?",
-            text = "${current.date} · ${Format.gallons(current.gallonsAdded)} · ${Format.money(current.currencySpent)}. Metrics for later fill-ups are recalculated.",
+            text = "${Format.day(current.date)} · ${Format.gallons(current.gallonsAdded)} · ${Format.money(current.currencySpent)}. Metrics for later fill-ups are recalculated.",
             confirm = "Delete",
             onConfirm = {
                 confirmDelete = false

@@ -1,7 +1,7 @@
 /** The part of the maintenance form shared by adding and editing (the type is only chosen when adding) */
 import { useState } from 'react';
 import type { MaintenanceRecord } from '@pawsitivemileage/sdk';
-import { NotesAndReceipt, TextField, useRecordExtras } from '@/components/RecordFields';
+import { NotesAndFiles, TextField, useRecordExtras } from '@/components/RecordFields';
 import { todayISO } from '@/lib/dates';
 
 /** State of a maintenance form: `record`'s values, or a new one dated today */
@@ -13,7 +13,7 @@ export function useMaintenanceForm(record?: MaintenanceRecord) {
   });
   // Older records have their address in `location`. It's shown as the address, so it's saved as one.
   const movesLocation = !!record?.location && !record.address;
-  const { extras, change, values } = useRecordExtras(movesLocation ? { ...record, address: record.location } : record);
+  const { extras, change, files, uploading, values } = useRecordExtras(movesLocation ? { ...record, address: record.location } : record);
 
   const odometerAtService = parseFloat(fields.odometerAtService);
   const cost = parseFloat(fields.cost);
@@ -24,7 +24,9 @@ export function useMaintenanceForm(record?: MaintenanceRecord) {
     set: (changes: Partial<typeof fields>) => setFields((current) => ({ ...current, ...changes })),
     extras,
     changeExtras: change,
-    complete,
+    files,
+    /** Complete, and no file is still uploading */
+    ready: complete && !uploading,
     /** What to save, or null while a required field is missing */
     body: () => (complete ? { datePerformed: fields.datePerformed, odometerAtService, cost, ...values(), ...(movesLocation && { location: null }) } : null),
   };
@@ -49,5 +51,5 @@ export function MaintenanceDetails({ id, form: { fields, set } }: Props) {
 }
 
 export function MaintenanceOptions({ id, vehicleId, form }: Props & { vehicleId: string }) {
-  return <NotesAndReceipt id={id} vehicleId={vehicleId} extras={form.extras} onChange={form.changeExtras} placeholder="Any notes about this service…" />;
+  return <NotesAndFiles id={id} vehicleId={vehicleId} extras={form.extras} files={form.files} onChange={form.changeExtras} placeholder="Any notes about this service…" />;
 }

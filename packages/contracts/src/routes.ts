@@ -120,7 +120,7 @@ export const routes = {
   }),
   updateFillup: defineRoute({
     method: 'PUT', path: '/v1/vehicles/{vehicleId}/fillups/{fillupId}', tag: 'Fill-ups', status: 200, params: FillupParams, conditional: true,
-    body: FillupUpdate, response: Fillup, summary: 'Update a fill-up; receiptPhotoKey: null removes the receipt',
+    body: FillupUpdate, response: Fillup, summary: 'Update a fill-up; files taken off it are deleted',
   }),
   deleteFillup: defineRoute({
     method: 'DELETE', path: '/v1/vehicles/{vehicleId}/fillups/{fillupId}', tag: 'Fill-ups', status: 200, params: FillupParams,
@@ -140,7 +140,7 @@ export const routes = {
   updateMaintenance: defineRoute({
     method: 'PUT', path: '/v1/vehicles/{vehicleId}/maintenance/{recordId}', tag: 'Maintenance', status: 200, conditional: true,
     params: RecordParams, body: MaintenanceUpdate, response: MaintenanceRecord,
-    summary: 'Update a maintenance record; receiptPhotoKey: null removes the receipt',
+    summary: 'Update a maintenance record; files taken off it are deleted',
   }),
   deleteMaintenance: defineRoute({
     method: 'DELETE', path: '/v1/vehicles/{vehicleId}/maintenance/{recordId}', tag: 'Maintenance', status: 200,
@@ -180,7 +180,7 @@ export const routes = {
   }),
   exportReport: defineRoute({
     method: 'POST', path: '/v1/vehicles/{vehicleId}/export/pdf', tag: 'Exports', status: 200, params: VehicleParams,
-    body: DateRange, bodyOptional: true, response: Report, summary: 'Report data for a client-rendered PDF',
+    body: DateRange, bodyOptional: true, response: Report, summary: 'Summary report as a PDF (presigned download URL), with the figures it shows',
   }),
 
   // ── Uploads & imports ──

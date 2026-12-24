@@ -1,4 +1,5 @@
 import type { ErrorCode } from '@pawsitivemileage/contracts';
+import { receiptKeys } from './receipts.js';
 
 const ERROR_STATUS_MAP: Record<ErrorCode, number> = {
   VALIDATION_ERROR: 400,
@@ -15,9 +16,6 @@ const ERROR_STATUS_MAP: Record<ErrorCode, number> = {
  */
 const STORAGE_KEY = /^(GSI\d+(PK|SK)|fillupDateId|serviceDateId|vehicleEmailKey)$/;
 
-/** Photo-bucket key fields and the absolute URL field added next to each (#21) */
-const MEDIA_FIELDS: Record<string, string> = { photoKey: 'photoUrl', receiptPhotoKey: 'receiptPhotoUrl' };
-
 /**
  * Absolute URL for a photo-bucket key: served by the frontend CloudFront at /photos/{key}.
  * Native clients have no web origin, so they need this rather than the key. Segments are encoded
@@ -28,20 +26,27 @@ export function mediaUrl(key: string): string | undefined {
   return domain ? `https://${domain}/photos/${key.split('/').map(encodeURIComponent).join('/')}` : undefined;
 }
 
-/** JSON.stringify replacer: drop storage keys, add media URLs next to photo keys */
+/**
+ * What a vehicle or record gets next to its photo keys: absolute URLs, and for a record's files
+ * both the list and its first entry, whichever of the two is stored.
+ */
+function media(record: { photoKey?: unknown; receiptPhotoKey?: string | null; receiptPhotoKeys?: string[] | null }): Record<string, unknown> {
+  const added: Record<string, unknown> = {};
+  if (typeof record.photoKey === 'string' && record.photoKey) added.photoUrl = mediaUrl(record.photoKey);
+  const keys = receiptKeys(record);
+  if (keys.length > 0) {
+    const urls = keys.flatMap((key) => mediaUrl(key) ?? []);
+    Object.assign(added, { receiptPhotoKey: keys[0], receiptPhotoKeys: keys, receiptPhotoUrl: urls[0], ...(urls.length > 0 && { receiptPhotoUrls: urls }) });
+  }
+  return added;
+}
+
+/** JSON.stringify replacer: drop storage keys, add media fields */
 function serialize(key: string, value: unknown): unknown {
   if (STORAGE_KEY.test(key)) return undefined;
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     const record = value as Record<string, unknown>;
-    let withUrls: Record<string, unknown> | undefined;
-    for (const [keyField, urlField] of Object.entries(MEDIA_FIELDS)) {
-      const mediaKey = record[keyField];
-      if (typeof mediaKey === 'string' && mediaKey && record[urlField] === undefined) {
-        const url = mediaUrl(mediaKey);
-        if (url) (withUrls ??= { ...record })[urlField] = url;
-      }
-    }
-    if (withUrls) return withUrls;
+    return { ...record, ...media(record) };
   }
   return value;
 }

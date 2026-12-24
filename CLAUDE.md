@@ -6,7 +6,7 @@ Serverless vehicle fuel and maintenance tracker. npm-workspaces monorepo:
 - `infra/`: AWS CDK
 - `cli/`: admin tooling
 - `pm/`: `pm`, the user-facing command line on the SDK (PKCE sign-in, fill-ups, maintenance, exports)
-- `android/`: Android app (Kotlin, Compose, Gradle). Its API client is generated from `packages/contracts/openapi.json` at build time, so contract changes reach it with the next build. Needs JDK 17 + Android SDK 37.2 ([android/README.md](android/README.md)); it's built by the Android workflow, not `npm test`. It isn't on Google Play yet, so production deploys build, sign and publish the APK on the site (footer phone icon; docs/ci-cd.md). Test on the **staging** flavor only: never write test data to production.
+- `android/`: Android app (Kotlin, Compose, Gradle). Its API client is generated from `packages/contracts/openapi.json` at build time, so contract changes reach it with the next build. Needs JDK 17 + Android SDK 37.2 ([android/README.md](android/README.md)); it's built by the Android workflow, not `npm test`. It's on Google Play (bundles are built locally and uploaded by hand); production deploys also build, sign and publish the APK on the site (footer phone icon; docs/ci-cd.md). Test on the **staging** flavor only: never write test data to production.
 - `packages/sdk/`: typed TypeScript client built from the contract: `createClient({ baseUrl, getToken })`, one method per operation
 - `packages/contracts/`: the API contract (zod schemas + route table), the single source of truth for requests and responses. See [docs/api-contract.md](docs/api-contract.md). When you change an endpoint:
   - update its contract
@@ -20,11 +20,10 @@ Serverless vehicle fuel and maintenance tracker. npm-workspaces monorepo:
 | | Account | CLI profile | Domains |
 |---|---|---|---|
 | **Current** (all environments) | `376784708284` | `pawsitivemileage` | `pawsitivemileage.app` (+ `api.`, `auth.`), `staging.pawsitivemileage.app` (+ `api-staging.`, `auth-staging.`) |
-| Legacy (unused copy of the app) | `817281265012` (Organization management account) | `bourbonlab-root` | `pawsitivemileage.bourbonlab.net` (redirects to `pawsitivemileage.app`) |
+| Legacy (doesn't host the app) | `817281265012` (Organization management account) | `bourbonlab-root` | `pawsitivemileage.bourbonlab.net` (a CloudFlare rule redirects it to `pawsitivemileage.app`) |
 
 - **Never deploy to, or create resources in, the legacy account.** Every stack is pinned to `AWS_ACCOUNT_ID_<ENV>` and `deploy.sh` aborts if the active credentials don't match.
-- **Never delete the SSM parameter `/pawsitivemileage/production/migration/cutover-complete`, and never run `migrate`** (`cli/src/migrate-account.ts`): it replaces the target's data with the legacy copy, so it would wipe real data. The parameter is what makes it refuse on production.
-- Removing the legacy copy follows [docs/legacy-account.md](docs/legacy-account.md#teardown), and only when the user asks.
+- **Never delete the SSM parameter `/pawsitivemileage/production/migration/cutover-complete`.** It's the lock against replacing production's data.
 - All stacks run in `us-east-1`. Certificates must be in us-east-1.
 
 ## Commands

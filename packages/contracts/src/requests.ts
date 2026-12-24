@@ -28,6 +28,23 @@ const Longitude = z.number().min(-180).max(180);
 /** Must be a key returned by POST /v1/upload/presign for this vehicle (or the record's current key) */
 const PhotoKey = z.string().describe('Key returned by POST /v1/upload/presign for this vehicle and type');
 
+/** Files (receipts, photos, documents) one fill-up or maintenance record can have */
+export const MAX_RECEIPT_FILES = 20;
+const ReceiptKeys = z.array(PhotoKey).max(MAX_RECEIPT_FILES);
+
+const receiptFields = {
+  receiptPhotoKeys: optional(ReceiptKeys)
+    .describe(`The record's files, in order (at most ${MAX_RECEIPT_FILES}). On an update this replaces the whole list and deletes the files left out; null or [] removes them all.`),
+  receiptPhotoKey: optional(PhotoKey)
+    .describe('The first file only, for clients that handle one. Ignored when receiptPhotoKeys is given. On an update, a new key replaces the first file and null removes it; other files are kept.'),
+};
+
+const receiptUpdateFields = {
+  ...receiptFields,
+  addReceiptPhotoKeys: optional(ReceiptKeys)
+    .describe('Files to add after the ones the record has. Adding a file that is already there does nothing, so this is safe to retry.'),
+};
+
 // ── Vehicles ────────────────────────────────────────────────────────────────
 
 const vehicleFields = {
@@ -94,7 +111,6 @@ const fillupOptionalFields = {
   stationName: optional(maxLen(255)),
   address: optional(maxLen(1000)),
   notes: optional(maxLen(1000)),
-  receiptPhotoKey: optional(PhotoKey),
 };
 
 export const FillupCreate = z.object({
@@ -103,18 +119,18 @@ export const FillupCreate = z.object({
   gallonsAdded: z.number().min(0.01),
   odometerReading: z.number().min(0.01),
   ...fillupOptionalFields,
+  ...receiptFields,
 });
 export type FillupCreate = z.infer<typeof FillupCreate>;
 
-/**
- * Every field is optional. `receiptPhotoKey: null` removes the receipt and deletes the file.
- */
+/** Every field is optional. A file taken off the record is deleted. */
 export const FillupUpdate = z.object({
   date: optional(DateInput),
   currencySpent: optional(z.number().min(0.01)),
   gallonsAdded: optional(z.number().min(0.01)),
   odometerReading: optional(z.number().min(0.01)),
   ...fillupOptionalFields,
+  ...receiptUpdateFields,
 });
 export type FillupUpdate = z.infer<typeof FillupUpdate>;
 
@@ -127,7 +143,6 @@ const maintenanceOptionalFields = {
   stationName: optional(z.string()),
   address: optional(z.string()),
   notes: optional(maxLen(1000)),
-  receiptPhotoKey: optional(PhotoKey),
 };
 
 export const MaintenanceCreate = z.object({
@@ -137,6 +152,7 @@ export const MaintenanceCreate = z.object({
   odometerAtService: z.number().min(0),
   cost: z.number().min(0),
   ...maintenanceOptionalFields,
+  ...receiptFields,
 }).refine((b) => !!b.schemaId || !!b.customTypeName, {
   message: 'Either schemaId or customTypeName is required',
   path: ['customTypeName'],
@@ -144,7 +160,7 @@ export const MaintenanceCreate = z.object({
 export type MaintenanceCreate = z.infer<typeof MaintenanceCreate>;
 
 /**
- * Every field is optional. `receiptPhotoKey: null` removes the receipt and deletes the file.
+ * Every field is optional. A file taken off the record is deleted.
  * `schemaId: null` makes the record a custom type, and `customTypeName: null` removes the custom
  * name; the record must keep one of the two (400 otherwise).
  */
@@ -155,6 +171,7 @@ export const MaintenanceUpdate = z.object({
   odometerAtService: optional(z.number().min(0)),
   cost: optional(z.number().min(0)),
   ...maintenanceOptionalFields,
+  ...receiptUpdateFields,
 });
 export type MaintenanceUpdate = z.infer<typeof MaintenanceUpdate>;
 

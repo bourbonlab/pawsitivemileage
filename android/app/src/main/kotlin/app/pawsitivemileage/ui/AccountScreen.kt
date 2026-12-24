@@ -1,8 +1,9 @@
 package app.pawsitivemileage.ui
 
-import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -12,6 +13,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -22,30 +24,44 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import app.pawsitivemileage.BuildConfig
 import app.pawsitivemileage.api.ApiClient
 import app.pawsitivemileage.api.call
 import app.pawsitivemileage.api.generated.models.User
+import app.pawsitivemileage.data.Settings
+import app.pawsitivemileage.data.ThemeChoice
+import app.pawsitivemileage.ui.components.open
 import kotlinx.coroutines.launch
 
 /** What the typed confirmation must be before the account can be deleted */
 const val DELETE_CONFIRMATION = "DELETE"
+private const val SOURCE_URL = "https://github.com/krhanrahan/pawsitivemileage"
 
 fun canDelete(typed: String) = typed.trim() == DELETE_CONFIRMATION
 
-/** Your profile, sign-out, and account deletion (Google Play requires deletion in the app) */
+/** Your profile, the theme, sign-out, and account deletion (Google Play requires deletion in the app) */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AccountScreen(api: ApiClient, siteUrl: String, onSignOut: () -> Unit, onDeleteAccount: suspend () -> Unit, onBack: () -> Unit) {
+fun AccountScreen(
+    api: ApiClient,
+    settings: Settings,
+    siteUrl: String,
+    onAdmin: () -> Unit,
+    onSignOut: () -> Unit,
+    onDeleteAccount: suspend () -> Unit,
+    onBack: () -> Unit,
+) {
+    val theme by settings.theme.collectAsState()
     var profile by remember { mutableStateOf<User?>(null) }
     var confirming by remember { mutableStateOf(false) }
     var typed by remember { mutableStateOf("") }
@@ -67,6 +83,11 @@ fun AccountScreen(api: ApiClient, siteUrl: String, onSignOut: () -> Unit, onDele
                     Text(it.email, style = MaterialTheme.typography.bodyMedium)
                 }
             }
+            if (profile?.isAdmin == true) OutlinedButton(onClick = onAdmin, modifier = Modifier.fillMaxWidth()) { Text("Admin") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Theme", style = MaterialTheme.typography.titleSmall)
+                ThemeChoice.entries.forEach { choice -> FilterChip(theme == choice, onClick = { settings.setTheme(choice) }, label = { Text(choice.label) }) }
+            }
             OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) { Text("Sign out") }
             HorizontalDivider()
             Card(Modifier.fillMaxWidth()) {
@@ -77,7 +98,7 @@ fun AccountScreen(api: ApiClient, siteUrl: String, onSignOut: () -> Unit, onDele
                             "photos and receipts, and vehicle shares. This can't be undone.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    TextButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, "$siteUrl/delete-account".toUri())) }) {
+                    TextButton(onClick = { context.open("$siteUrl/delete-account") }) {
                         Text("What's deleted and kept")
                     }
                     Button(
@@ -87,6 +108,11 @@ fun AccountScreen(api: ApiClient, siteUrl: String, onSignOut: () -> Unit, onDele
                 }
             }
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            FlowRow {
+                TextButton(onClick = { context.open("$siteUrl/privacy") }) { Text("Privacy") }
+                TextButton(onClick = { context.open("$siteUrl/terms") }) { Text("Terms") }
+                TextButton(onClick = { context.open(SOURCE_URL) }) { Text("Source code") }
+            }
             Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
         }
     }

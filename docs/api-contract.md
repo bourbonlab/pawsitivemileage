@@ -68,7 +68,9 @@ The [API reference](api-reference.md#overview) has the short version. How they w
 
 ### Media URLs
 
-`success()` adds `https://{FRONTEND_DOMAIN}/photos/{key}` as `photoUrl`/`receiptPhotoUrl` next to every `photoKey`/`receiptPhotoKey`, at any depth, with path segments encoded. Clients use the URL; the key is what they send back.
+`success()` adds `https://{FRONTEND_DOMAIN}/photos/{key}` as `photoUrl`, `receiptPhotoUrl` and `receiptPhotoUrls` next to every `photoKey`, `receiptPhotoKey` and `receiptPhotoKeys`, at any depth, with path segments encoded. Clients use the URLs; the keys are what they send back.
+
+A fill-up or maintenance record's files are the list `receiptPhotoKeys` (at most 20), with `receiptPhotoUrls` in the same order. On an update, `receiptPhotoKeys` replaces the list and `addReceiptPhotoKeys` appends to it; files taken off the list are deleted. `receiptPhotoKey` is the first entry, for clients that handle a single file: sending it changes only that entry.
 
 ### Safe retries
 

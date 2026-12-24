@@ -42,7 +42,7 @@ export function MaintenanceList({ records, vehicleId, onDelete, isDeleting, read
         { label: 'Odometer', value: r.odometerAtService.toLocaleString() },
         { label: 'Cost', value: `$${r.cost.toFixed(2)}` },
       ],
-      receiptPhotoKey: r.receiptPhotoKey,
+      files: r.receiptPhotoKeys,
       notes: r.notes,
       stationName: r.stationName,
       address: r.address ?? r.location,
@@ -219,7 +219,7 @@ function EditMaintenanceDialog({ record, vehicleId, onClose }: { record: Mainten
         <SaveError error={update.error} />
 
         <DialogFooter>
-          <Button type="submit" form="edit-maint-form" disabled={!form.complete || update.isPending}>
+          <Button type="submit" form="edit-maint-form" disabled={!form.ready || update.isPending}>
             {update.isPending && <Loader2 className="size-4 animate-spin" />}
             {update.isPending ? 'Saving…' : 'Save Changes'}
           </Button>

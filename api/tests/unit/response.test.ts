@@ -48,6 +48,16 @@ describe('media URLs (#21)', () => {
     expect(res.data.fillup.receiptPhotoKey).toBe('u/V/receipt-photo/01J-Payment Receipt_ One.pdf');
   });
 
+  it.each([
+    ['a stored list', { receiptPhotoKeys: ['u/V/receipt-photo/a.jpg', 'u/V/receipt-photo/b c.pdf'] }, ['a.jpg', 'b%20c.pdf']],
+    ['a single stored file', { receiptPhotoKey: 'u/V/receipt-photo/a.jpg' }, ['a.jpg']],
+  ])('gives a record with %s both the list and the first file', (_what, stored, files) => {
+    const { data } = body(success(stored, 'r'));
+    const urls = files.map((f) => `https://staging.example.app/photos/u/V/receipt-photo/${f}`);
+    expect(data).toMatchObject({ receiptPhotoUrls: urls, receiptPhotoUrl: urls[0], receiptPhotoKey: 'u/V/receipt-photo/a.jpg' });
+    expect(data.receiptPhotoKeys).toHaveLength(files.length);
+  });
+
   it('adds nothing for missing, null or empty keys, or without a configured domain', () => {
     const res = body(success([{ photoKey: null }, { receiptPhotoKey: '' }, { vehicleId: 'V' }], 'r'));
     expect(res.data).toEqual([{ photoKey: null }, { receiptPhotoKey: '' }, { vehicleId: 'V' }]);

@@ -103,7 +103,7 @@ export default function AddFillupPage() {
         <Button
           type="submit"
           className="w-full"
-          disabled={!form.complete || createFillup.isPending}
+          disabled={!form.ready || createFillup.isPending}
         >
           {createFillup.isPending && <Loader2 className="size-4 animate-spin" />}
           {createFillup.isPending ? 'Saving…' : 'Save Fillup'}

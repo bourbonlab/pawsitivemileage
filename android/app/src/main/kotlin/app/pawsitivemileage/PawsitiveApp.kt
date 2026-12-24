@@ -5,8 +5,11 @@ import app.pawsitivemileage.api.ApiClient
 import app.pawsitivemileage.auth.AuthManager
 import app.pawsitivemileage.data.AppDatabase
 import app.pawsitivemileage.data.OpQueue
+import app.pawsitivemileage.data.Outbox
 import app.pawsitivemileage.data.Records
+import app.pawsitivemileage.data.Settings
 import app.pawsitivemileage.data.SnapshotCache
+import app.pawsitivemileage.data.Transfers
 import app.pawsitivemileage.data.Uploader
 import app.pawsitivemileage.data.Vehicles
 import app.pawsitivemileage.location.Locations
@@ -26,11 +29,14 @@ class AppContainer(app: Application) {
     val vehicles: Vehicles by lazy { Vehicles({ api }, uploader, snapshots) }
     val attachments: Attachments by lazy { Attachments(app) }
     val locations: Locations by lazy { Locations(app) }
+    val outbox: Outbox by lazy { Outbox(File(app.cacheDir, "shared")) }
+    val transfers: Transfers by lazy { Transfers({ api }, uploader, outbox) }
+    val settings: Settings by lazy { Settings(app) }
 
     /** Sign out and forget this account's data on the device (queued entries stay until sent or discarded) */
     suspend fun signOut() {
         auth.signOut()
-        snapshots.clear()
+        forgetData()
     }
 
     /**
@@ -40,8 +46,14 @@ class AppContainer(app: Application) {
     suspend fun deleteAccount() {
         app.pawsitivemileage.api.call { api.profile.deleteAccount() }
         queue.clear()
-        snapshots.clear()
+        forgetData()
         auth.signOut()
+    }
+
+    private fun forgetData() {
+        snapshots.clear()
+        records.clear()
+        outbox.clear()
     }
 }
 

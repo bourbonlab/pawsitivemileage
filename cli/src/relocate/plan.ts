@@ -3,7 +3,7 @@
  * than the vehicle owner, and work out where each file belongs. Pure, so it is unit-tested.
  */
 
-export type KeyField = 'photoKey' | 'receiptPhotoKey';
+export type KeyField = 'photoKey' | 'receiptPhotoKey' | 'receiptPhotoKeys';
 export type UploadType = 'vehicle-photo' | 'receipt-photo';
 
 export interface Reference {

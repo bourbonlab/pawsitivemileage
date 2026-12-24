@@ -2,9 +2,9 @@
 /**
  * Relocate photo-bucket files stored under someone other than the vehicle owner (#2).
  *
- * Uploads have been stored under the vehicle owner's ID since Gitea PR #27. Receipts that a
- * shared user uploaded before that are still under the uploader's ID, so deleting the uploader's
- * account would delete the owner's receipt. This moves each one under the owner.
+ * Files belong under the vehicle owner's ID. One stored under someone else's, such as the shared
+ * user who uploaded it, would be deleted with that person's account. This moves each one under
+ * the owner.
  *
  * Read-only by default: it lists the misplaced references. With --fix, for each one it:
  *   1. copies the object to {owner}/{vehicleId}/{type}/{ulid}-{filename}, keeping Content-Type and metadata
@@ -12,7 +12,8 @@
  *   3. deletes the old object once no record references it
  * Re-running is safe: moved references are under the owner, so nothing is left to do.
  *
- * Run it against the new account only (376784708284), after the cutover.
+ * --fix handles records with a single file. If a misplaced file is on a record with a list
+ * (receiptPhotoKeys), it stops before changing anything.
  *
  * Usage (from cli/):
  *   npx tsx src/relocate-files.ts --env production              # scan
@@ -64,8 +65,8 @@ async function scanAll(tableName: string, projection: string): Promise<Array<Rec
 async function references(): Promise<{ refs: Reference[]; ownerOf: Map<string, string> }> {
   const [vehicles, fillups, maintenance] = await Promise.all([
     scanAll(table('vehicles'), 'userId, vehicleId, photoKey'),
-    scanAll(table('fillups'), 'vehicleId, fillupDateId, fillupId, receiptPhotoKey'),
-    scanAll(table('maintenance'), 'vehicleId, serviceDateId, recordId, receiptPhotoKey'),
+    scanAll(table('fillups'), 'vehicleId, fillupDateId, fillupId, receiptPhotoKey, receiptPhotoKeys'),
+    scanAll(table('maintenance'), 'vehicleId, serviceDateId, recordId, receiptPhotoKey, receiptPhotoKeys'),
   ]);
   const ownerOf = new Map(vehicles.map((v) => [v.vehicleId as string, v.userId as string]));
   const refs: Reference[] = [];
@@ -73,8 +74,12 @@ async function references(): Promise<{ refs: Reference[]; ownerOf: Map<string, s
     if (typeof objectKey === 'string' && objectKey) refs.push({ table: t, key, id, vehicleId, field, objectKey });
   };
   for (const v of vehicles) add('vehicles', { userId: v.userId, vehicleId: v.vehicleId }, v.vehicleId, v.vehicleId, 'photoKey', v.photoKey);
-  for (const f of fillups) add('fillups', { vehicleId: f.vehicleId, fillupDateId: f.fillupDateId }, f.fillupId, f.vehicleId, 'receiptPhotoKey', f.receiptPhotoKey);
-  for (const m of maintenance) add('maintenance', { vehicleId: m.vehicleId, serviceDateId: m.serviceDateId }, m.recordId, m.vehicleId, 'receiptPhotoKey', m.receiptPhotoKey);
+  const addReceipts = (t: Reference['table'], key: Record<string, string>, id: string, r: Record<string, any>) => {
+    if (r.receiptPhotoKeys) for (const objectKey of r.receiptPhotoKeys) add(t, key, id, r.vehicleId, 'receiptPhotoKeys', objectKey);
+    else add(t, key, id, r.vehicleId, 'receiptPhotoKey', r.receiptPhotoKey);
+  };
+  for (const f of fillups) addReceipts('fillups', { vehicleId: f.vehicleId, fillupDateId: f.fillupDateId }, f.fillupId, f);
+  for (const m of maintenance) addReceipts('maintenance', { vehicleId: m.vehicleId, serviceDateId: m.serviceDateId }, m.recordId, m);
   return { refs, ownerOf };
 }
 
@@ -126,6 +131,8 @@ async function main(): Promise<void> {
     if (moves.length) console.log('\nRun again with --fix to move them.');
     return;
   }
+
+  if (moves.some((m) => m.field === 'receiptPhotoKeys')) throw new Error("--fix can't repoint records with a list of files; nothing was changed");
 
   const results = { moved: 0, missing: 0, changed: 0 };
   const done: Move[] = [];
