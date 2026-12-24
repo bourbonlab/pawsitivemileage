@@ -7,7 +7,7 @@ import { fillups } from '../lib/records/fillups.js';
 import { maintenanceRecords } from '../lib/records/maintenance.js';
 import type { VehicleRef } from '../lib/records/store.js';
 import { success } from '../lib/response.js';
-import { isOwnCsvImportKey } from '../lib/s3.js';
+import { deleteUnusedUpload, isOwnCsvImportKey } from '../lib/s3.js';
 import { serve, type ApiRequest } from '../lib/serve.js';
 import { requireVehicle } from '../lib/vehicleAccess.js';
 
@@ -66,6 +66,8 @@ async function importCsv({ params, body, userId, requestId, log }: ApiRequest<'i
 
   log.info(`Import ${params.type} complete: ${result.imported} imported, ${result.skipped} skipped`);
   for (const problem of result.errors) log.error(`Import ${params.type}: ${problem}`);
+  // The file holds the vehicle's whole history. Kept when something went wrong, to look into it.
+  if (result.errors.length === 0) await deleteUnusedUpload(body.s3Key, log);
   return success(result, requestId);
 }
 

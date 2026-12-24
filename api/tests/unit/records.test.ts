@@ -30,6 +30,7 @@ process.env.PHOTOS_BUCKET = 'photos-test';
 const { handler: fillups } = await import('../../src/handlers/fillupCrud');
 const { handler: services } = await import('../../src/handlers/maintenanceCrud');
 const { handler: imports } = await import('../../src/handlers/importData');
+const { handler: vehicles } = await import('../../src/handlers/vehicleCrud');
 const { handler: analytics } = await import('../../src/handlers/analytics');
 
 const at = (path: string) => `/v1/vehicles/${VEHICLE}${path}`;
@@ -358,6 +359,37 @@ it('an edit writes isBusiness=false on a fill-up stored before the field existed
   expect(stored(1)[0].isBusiness).toBe(false);
 });
 
+describe("a vehicle's photo", () => {
+  const photo = (name: string, vehicleId = VEHICLE) => `${OWNER}/${vehicleId}/vehicle-photo/${name}`;
+  const editVehicle = (body: object, headers = {}) => request(vehicles, 'PUT', at(''), { body, headers });
+  const having = (photoKey: string) => db.put('VEHICLES_TABLE', { ...vehicle, photoKey });
+
+  it.each([
+    ['replaced', { photoKey: photo('new.jpg') }, [photo('old.jpg')]],
+    ['removed', { photoKey: null }, [photo('old.jpg')]],
+    ['sent back unchanged', { photoKey: photo('old.jpg') }, []],
+    ['not mentioned', { nickname: 'x' }, []],
+  ])('%s', async (_what, body, deleted) => {
+    having(photo('old.jpg'));
+    expect((await editVehicle(body)).status).toBe(200);
+    expect(deletedFiles).toEqual(deleted);
+  });
+
+  it('is kept when the change is refused or fails', async () => {
+    having(photo('old.jpg'));
+    expect((await editVehicle({ photoKey: null }, { 'if-match': '2020-01-01T00:00:00.000Z' })).status).toBe(409);
+    failWrites();
+    expect((await editVehicle({ photoKey: null })).status).toBe(500);
+    expect(deletedFiles).toEqual([]);
+  });
+
+  it("that belongs to another vehicle isn't deleted", async () => {
+    having(photo('old.jpg', id(9)));
+    expect((await editVehicle({ photoKey: null })).status).toBe(200);
+    expect(deletedFiles).toEqual([]);
+  });
+});
+
 describe('import', () => {
   const run = (type: string) => request(imports as Handler, 'POST', at(`/import/${type}`), { params: { type }, body: { s3Key: `${OWNER}/${VEHICLE}/csv-import/${id(1)}-a.csv` } });
   beforeEach(() => {
@@ -370,12 +402,18 @@ describe('import', () => {
     expect(db.items('FILLUPS_TABLE').filter((f) => f.mpg === 30)).toHaveLength(60); // all but the first, plus the existing one
   });
 
+  it('deletes the file once every row is stored', async () => {
+    await run('fuelups');
+    expect(deletedFiles).toEqual([`${OWNER}/${VEHICLE}/csv-import/${id(1)}-a.csv`]);
+  });
+
   it('counts only the rows that were stored', async () => {
     failWrites(/^BatchWriteCommand$/);
     const { data } = await run('fuelups');
     expect(data.imported).toBe(0);
     expect(data.errors).toHaveLength(3); // one per batch of 25
     expect(count()).toBe(0);
+    expect(deletedFiles).toEqual([]);
   });
 
   it('keeps the rows that could be stored', async () => {

@@ -35,7 +35,6 @@ interface ImportResult {
   totalRows: number;
   imported: number;
   skipped: number;
-  duplicates: number;
   errors: string[];
 }
 
@@ -111,7 +110,8 @@ export function ImportDialog({
           <DialogTitle>Import Fuelly Data</DialogTitle>
           <DialogDescription>
             Upload a CSV file exported from Fuelly to import your historical
-            data.
+            data. Import each file once: importing it again adds its entries
+            again.
           </DialogDescription>
         </DialogHeader>
 
@@ -167,7 +167,6 @@ export function ImportDialog({
                 <li>Total rows: {result.totalRows}</li>
                 <li>Imported: {result.imported}</li>
                 <li>Skipped: {result.skipped}</li>
-                <li>Duplicates: {result.duplicates}</li>
               </ul>
               {result.errors.length > 0 && (
                 <p className="text-destructive mt-2 text-xs">

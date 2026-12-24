@@ -172,6 +172,8 @@ export class ApiStack extends cdk.Stack {
     databaseStack.maintenanceTable.grantReadWriteData(this.lambdaFunctions['importData'].function);
     databaseStack.vehiclesTable.grantReadData(this.lambdaFunctions['importData'].function);
     storageStack.photosBucket.grantRead(this.lambdaFunctions['importData'].function);
+    // Imported CSVs only, never photos
+    storageStack.photosBucket.grantDelete(this.lambdaFunctions['importData'].function, '*/csv-import/*');
     databaseStack.usersTable.grantReadData(this.lambdaFunctions['importData'].function);
     databaseStack.sharingTable.grantReadData(this.lambdaFunctions['importData'].function);
 

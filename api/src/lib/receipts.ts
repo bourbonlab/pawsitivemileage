@@ -7,7 +7,7 @@
 import { MAX_RECEIPT_FILES } from '@pawsitivemileage/contracts';
 import { Failure } from './failure.js';
 import type { VehicleRef } from './records/store.js';
-import { deleteReceipt, photoKeyFieldError } from './s3.js';
+import { deleteUnusedUpload, photoKeyFieldError } from './s3.js';
 
 interface Receipts {
   receiptPhotoKey?: string | null;
@@ -48,7 +48,7 @@ function requested({ receiptPhotoKeys, receiptPhotoKey }: Receipts, current: str
 }
 
 /** Delete the files a change took off a record: all of them when it was deleted (`after` is {}). Call it once that change is saved. */
-export async function deleteDroppedReceipts(before: Receipts, after: Receipts, log: Parameters<typeof deleteReceipt>[1]): Promise<void> {
+export async function deleteDroppedReceipts(before: Receipts, after: Receipts, log: Parameters<typeof deleteUnusedUpload>[1]): Promise<void> {
   const kept = receiptKeys(after);
-  await Promise.all(receiptKeys(before).filter((key) => !kept.includes(key)).map((key) => deleteReceipt(key, log)));
+  await Promise.all(receiptKeys(before).filter((key) => !kept.includes(key)).map((key) => deleteUnusedUpload(key, log)));
 }

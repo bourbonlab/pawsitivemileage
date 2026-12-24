@@ -4,7 +4,7 @@ import { CONFLICT_MESSAGE, checkIfMatch, ifMatchCondition, isConditionFailure } 
 import { getDocClient, getTableName } from '../lib/dynamo.js';
 import { Failure } from '../lib/failure.js';
 import { success } from '../lib/response.js';
-import { photoKeyFieldError } from '../lib/s3.js';
+import { deleteUnusedUpload, photoKeyFieldError } from '../lib/s3.js';
 import { serve, type ApiRequest } from '../lib/serve.js';
 import { requireVehicle } from '../lib/vehicleAccess.js';
 
@@ -161,8 +161,15 @@ async function updateVehicle({ event, params: { vehicleId }, body, userId, reque
     throw err;
   }
 
+  const vehicle = result.Attributes as Vehicle;
+
+  // The photo this replaced or removed. Only one uploaded for this vehicle: a vehicle can be
+  // created with another one's photo, which that one still shows
+  const oldPhoto = existing.photoKey;
+  if (oldPhoto && oldPhoto !== vehicle.photoKey && oldPhoto.startsWith(`${userId}/${vehicleId}/`)) await deleteUnusedUpload(oldPhoto, log);
+
   log.info(`Updated vehicle ${vehicleId}`);
-  return success(result.Attributes as Vehicle, requestId);
+  return success(vehicle, requestId);
 }
 
 /**
