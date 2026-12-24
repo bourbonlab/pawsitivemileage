@@ -72,7 +72,7 @@ jobs:
       - name: Install npm ${{ env.NPM_VERSION }}
         run: npm install --global "npm@${NPM_VERSION}"
 
-      # Until the app is on Google Play, production offers the signed APK for download
+      # Production offers the signed APK for download
       # (web footer, /downloads/). Built before deploy.sh so the web build includes it.
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         if: inputs.environment == 'production'

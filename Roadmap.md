@@ -16,7 +16,6 @@ Ideas that aren't built yet. What exists today is in the [README](README.md#feat
 - Maintenance cost forecasting based on historical patterns and schema intervals
 - Total cost of ownership dashboard (fuel, maintenance and estimated depreciation)
 - Tire and battery life tracking as maintenance subtypes with their own reminder logic
-- Several files per maintenance record ([#1](https://github.com/krhanrahan/pawsitivemileage/issues/1))
 
 ## Social & Sharing
 - Public vehicle profile pages (opt-in) with lifetime stats
@@ -29,14 +28,11 @@ Ideas that aren't built yet. What exists today is in the [README](README.md#feat
 - Slack/Discord webhook notifications for maintenance reminders
 
 ## Data & Export
-- Formatted PDF reports (the report export is a JSON file today)
 - Scheduled email reports (weekly or monthly digest)
 - Import from more sources (GasBuddy, Drivvo, Fuelio CSV formats; only Fuelly today)
 - Shareable chart URL embeds for forums and social media
 
 ## Mobile
-- Android app on Google Play (until then the APK is on the site)
-- Analytics, sharing management and exports in the Android app
 - iOS app on the same API contract
 
 ## Quality of Life

@@ -2,7 +2,7 @@ export default function PrivacyPolicyPage() {
   return (
     <div className="container mx-auto max-w-3xl px-4 py-12">
       <h1 className="mb-8 text-3xl font-bold">Privacy Policy</h1>
-      <p className="mb-4 text-sm text-muted-foreground">Last updated: October 22, 2026</p>
+      <p className="mb-4 text-sm text-muted-foreground">Last updated: December 23, 2026</p>
 
       <section className="space-y-4 text-sm leading-relaxed">
         <h2 className="text-xl font-semibold">1. Information We Collect</h2>
@@ -32,6 +32,11 @@ export default function PrivacyPolicyPage() {
         <p>
           We use AWS Cognito with Google OAuth 2.0 for authentication. We do not sell, rent, or
           share your personal information with third parties for marketing purposes.
+        </p>
+        <p>
+          Maps are drawn with images from OpenStreetMap. When you view a map, your browser or the
+          Android app requests the images for that area from OpenStreetMap's servers, which receive
+          your IP address and the area shown.
         </p>
 
         <h2 className="text-xl font-semibold">5. Data Retention &amp; Deletion</h2>
